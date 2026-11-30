@@ -205,7 +205,7 @@ Context-only 和 all-mask 的 \(\tau\) 分别下降 1.76% 和 1.61%，但影响�
 
 ### 4.1 Settings {#settings}
 
-生成评测使用 Qwen3-4B 的 non-thinking 模式，draft 每轮提出 7 个候选 token。
+生成评测使用 Qwen3-4B 的 non-thinking 模式，draft 每轮提出 7 个候选 token。除单独标注外，所有接受率评测均在 vLLM 的批次不变模式（`VLLM_BATCH_INVARIANT=1`）下进行。
 
 <p class="dspark-subheading" id="_5">训练数据集</p>
 
@@ -215,13 +215,12 @@ Context-only 和 all-mask 的 \(\tau\) 分别下降 1.76% 和 1.61%，但影响�
 
 Offline 和 online 训练均使用预先生成的对话样本，由冻结的 Qwen3-4B 提供 target hidden states。每个样本最多采样 512 个 anchor，仅监督回复部分。DSpark 的损失为 \(0.1L_{\mathrm{CE}}+0.9L_{\mathrm{L1}}+L_{\mathrm{conf}}\)，位置权重为 \(\exp(-i/4)\)，其中 \(i=0,\ldots,6\)。
 
-- **Offline training** 用于第 2 节的训练消融。训练前先计算全部样本的 target hidden states，写入约 38 TB 的磁盘缓存，后续各轮训练复用这份缓存。Draft 使用 4 张 GPU，每卡 micro-batch 为 1，梯度累积 128 次，global batch size 为 \(4\times1\times128=512\)。峰值学习率为 \(6\times10^{-4}\)，warmup 占完整 26,160 步学习率计划的 4%。消融实验实际训练 2,616 个 optimizer step，约 1 个 epoch。
-
-- **Online training** 由 SGLang 在训练期间计算 target hidden states，SpecForge 从缓冲区读取并训练 draft。Target 计算下一批数据时，draft 可以并行训练当前批。MAL vs. Epochs 的 baseline 使用 7 张 GPU 训练 draft，每卡 micro-batch 为 4，梯度累积 18 次，global batch size 为 \(7\times4\times18=504\)。Markov MLA 和 Markov GQA 的对比实验也采用 online training。
+- **Offline training** 用于第 2 节的训练消融。训练前先计算全部样本的 target hidden states 并缓存，供后续各轮训练复用。Draft 训练的 global batch size 为 512。峰值学习率为 \(6\times10^{-4}\)，warmup 占完整 26,160 步学习率计划的 4%。消融实验实际训练 2,616 个 optimizer step，约 1 个 epoch。
+- **Online training** 由 SGLang 在训练期间计算 target hidden states，训练框架从缓冲区读取并训练 draft。Target 计算下一批数据时，draft 可以并行训练当前批。MAL vs. Epochs 的 baseline 训练 draft 的 global batch size 为 504。Markov MLA 和 Markov GQA 的对比实验也采用 online training。
 
 <p class="dspark-subheading" id="_6">测试数据集</p>
 
-- **GSM8K** 收录小学数学应用题，通常需要多步算术运算才能得到答案。两种设置都使用全部 1,319 道测试题。本文脚本用 `Question: …` 给出当前题目，在下一行用 `Answer:` 引出回答。0-shot 直接使用这一提示。5-shot 在每道测试题前附上相同的五组示例，取自训练集前五道题及其完整解答。[数据集](https://github.com/openai/grade-school-math)
+- **GSM8K** 收录小学数学应用题，通常需要多步算术运算才能得到答案。两种设置都使用全部 1,319 道测试题。提示模板用 `Question: …` 给出当前题目，在下一行用 `Answer:` 引出回答。0-shot 直接使用这一提示。5-shot 在每道测试题前附上相同的五组示例，取自训练集前五道题及其完整解答。[数据集](https://github.com/openai/grade-school-math)
 - **HumanEval** 包含 164 道 Python 函数补全题，每题给出函数签名和文档字符串，要求模型补全函数实现。[数据集](https://github.com/openai/human-eval)
 - **MT-Bench** 包含 80 组双轮对话。每组先给出一个问题，第二轮保留首轮问答作为上下文，再提出追问。[论文](https://arxiv.org/abs/2306.05685)
 - **MATH-500** 收录从 MATH 测试集选出的 500 道竞赛数学题，涵盖代数、几何、数论等七个主题。本文使用全部 500 道题评测数学推理过程中的 draft token 接受率。[数据集](https://huggingface.co/datasets/HuggingFaceH4/MATH-500)
@@ -252,7 +251,7 @@ $$
 
 ### 4.2 MAL vs. Epochs {#mal-vs-epochs}
 
-DSpark 在每个 epoch 包含 2658 个训练 step。pos-$k$ 表示一次起草中前 $k$ 个 token 连续被接受的比例。除 GSM8K (5-shot) 外，第 1–10 个 epoch 的结果使用 `VLLM_BATCH_INVARIANT=1` 评测。MIT 和 MOT 分别为每个成功请求的平均输入和输出 token 数；MT-Bench 合并两轮统计。
+DSpark 在每个 epoch 包含 2658 个训练 step。pos-$k$ 表示一次起草中前 $k$ 个 token 连续被接受的比例。除 GSM8K (5-shot) 为普通 vLLM 评测外，其余结果均遵循 4.1 节的批次不变评测设置。MIT 和 MOT 分别为每个成功请求的平均输入和输出 token 数；MT-Bench 合并两轮统计。
 
 <p class="dspark-subheading" id="gsm8k">GSM8K</p>
 
@@ -758,7 +757,7 @@ T 表示 target temperature，Top-p、Top-k 为 target 截断参数，min-p 固�
 
 ### 4.4 MAL vs. Attention {#mal-vs-attention}
 
-GQA baseline 采用 online training，以下结果来自 step 2616（约 1 个 epoch）的 checkpoint。本节所有配置均使用 vLLM 的批次不变模式（`VLLM_BATCH_INVARIANT=1`）评测。MIT 和 MOT 分别为每个成功请求的平均输入和输出 token 数，MT-Bench 按两轮请求合并计算。
+GQA baseline 采用 online training，以下结果来自 step 2616（约 1 个 epoch）的 checkpoint。MIT 和 MOT 分别为每个成功请求的平均输入和输出 token 数，MT-Bench 按两轮请求合并计算。
 
 <p class="dspark-subheading" id="attention-gsm8k">GSM8K</p>
 
@@ -1520,7 +1519,7 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 
 <p class="dspark-subheading" id="engram-subset-gsm8k-logits">GSM8K (0-shot) 模块输出 logits 分析</p>
 
-GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 条样本作训练集对照。同一数据集内，四个模型使用相同的前缀和训练端辅助特征（trainer aux）。模型栏中的两个数分别表示 2-gram 和 3-gram 的表大小。对每个预测位置，将 target 与 draft 的 logits 分别按 T = 1 转成概率分布，再按[式（1）](#eq-token-overlap)计算重叠度。Head 增益为修正后重叠度减去 backbone 重叠度。结果先在题内对前缀取平均，再对题目等权平均。末列 \(\tau\) 表示每轮预期接受长度（token/轮，含一个 bonus token），分别用 Backbone 或 Head 修正后七个位置的平均重叠度按[式（2）](#eq-prefix-tau)估算。诊断脚本的 `teacher_forced_tau` 先逐前缀计算 τ，再按题平均。
+GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 条样本作训练集对照。同一数据集内，四个模型使用相同的前缀和训练端辅助特征。模型栏中的两个数分别表示 2-gram 和 3-gram 的表大小。对每个预测位置，将 target 与 draft 的 logits 分别按 T = 1 转成概率分布，再按[式（1）](#eq-token-overlap)计算重叠度。Head 增益为修正后重叠度减去 backbone 重叠度。结果先在题内对前缀取平均，再对题目等权平均。末列 \(\tau\) 表示每轮预期接受长度（token/轮，含一个 bonus token），分别用 Backbone 或 Head 修正后七个位置的平均重叠度按[式（2）](#eq-prefix-tau)估算，先逐前缀计算，再按题平均。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -1543,7 +1542,7 @@ GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 
 
 </div>
 
-<figcaption>GSM8K（0-shot），step 2659。pos-1 对应诊断脚本的 pos-0（首个预测 token）。</figcaption>
+<figcaption>GSM8K（0-shot），step 2659。pos-1 对应首个预测 token。</figcaption>
 </figure>
 
 **Open PerfectBlend 训练集对照**
@@ -1569,7 +1568,7 @@ GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 
 
 </div>
 
-<figcaption>Open PerfectBlend 训练集对照，step 2659。pos-1 对应诊断脚本的 pos-0（首个预测 token）。</figcaption>
+<figcaption>Open PerfectBlend 训练集对照，step 2659。pos-1 对应首个预测 token。</figcaption>
 </figure>
 
 两组样本上，Engram-only 与 DSpark 的 backbone 重叠度在七个位置均一致。Open PerfectBlend 上，联合训练的 1.31M 表的 head 增益在七个位置都超过小表，修正后的重叠度比小表高 0.49–3.65 个百分点。GSM8K 上，大表的 head 增益仅在 pos-4 至 pos-7 超过小表，这四个位置的额外增益均未补足 backbone 的差距。与 DSpark 相比，Engram-only 在 Open PerfectBlend 七个位置的修正后重叠度均有提升（+0.86 至 +6.80 个百分点）。在 GSM8K 上，前三个位置的差值依次为 +0.03、−0.26、−0.26 个百分点，后四个位置提高了 0.90 至 1.71 个百分点。Engram-only 相对 DSpark 的估算 τ 在 Open PerfectBlend 上增加 0.47 token/轮，在 GSM8K 上增加 0.04 token/轮。
@@ -1915,13 +1914,15 @@ GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 
 
 选取 Open PerfectBlend 的 1/10 prompt，以 Qwen3-4B 在 temperature = 1 下为每条 prompt 采样 10 条回答轨迹，组成训练集，每条轨迹训练一遍。比较 DSpark (AdamW)、DSpark (Muon)，以及 0.65M 与 1.3M (Muon + AdamW)。两组 Engram 均在 baseline 部分使用 Muon、Engram 部分使用 AdamW；0.65M 将 1.3M 配置的两阶表容量各缩小一半。新增 Vector gate, Engram-only：使用相同的 1.3M 表配置，加入向量 gate，冻结 baseline 参数，仅训练 Engram，学习率为 `3e-3`。除单独标注的 step 1596 外，各组评测 checkpoint 均为 step 2659。表中 T 表示评测时 target 的采样温度，Draft 采样表示 draft 的采样方式。GSM8K 使用 0-shot，所有评测均为 top-p = 1、top-k = -1。
 
-Vector gate, Engram-only 对应实验 `dspark-gate-markov-engram-only-1.3M-table-rollout10-lr3e-3-20261124-203734`，同时记录 step 1596 与 step 2659。训练指标先升后降，step 1596 接近训练曲线最优点。两组均覆盖以下五个测试集，未包含 Open PerfectBlend (regen)。
+Vector gate, Engram-only 同时记录 step 1596 与 step 2659。训练指标先升后降，step 1596 接近训练曲线最优点。两个 checkpoint 均覆盖以下五个测试集，未包含 Open PerfectBlend (regen)。
 
-1.3M (Vector gate) 对应实验 `dspark-gate-markov-engram-1.3M-table-rollout10-lr6e-4-20261125-213736`（step 2659）：在 1.3M (Muon + AdamW) 配置上加入向量 gate 联合训练，区别于 Engram-only 的冻结 backbone，学习率为 `6e-4`，评测开启 `VLLM_BATCH_INVARIANT=1`。
+1.3M (Vector gate)：在 1.3M (Muon + AdamW) 配置上加入向量 gate 联合训练，区别于 Engram-only 的冻结 backbone，学习率为 `6e-4`。
 
-DFlash (Muon) 为外部对比方法，对应 checkpoint `dflash-rollout10-dp7-10pct-gbs504-lbs4-lr6e-4-20261126-175655-step2656`（step 2656），使用相同的 1/10 prompt、10 rollouts 训练设置，评测开启 `VLLM_BATCH_INVARIANT=1`；未评测 Open PerfectBlend (regen)。
+DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 训练设置；未评测 Open PerfectBlend (regen)。
 
-0.65M (Muon + AdamW) 对应 checkpoint `dspark-markov-engram-0.65M-table-two-opt-rollout10-dp7-10pct-gbs504-lbs4-lr6e-4-20261124-191216-step2659`。
+![DFlash、DSpark 与 Engram 在五个数据集上的 MAL 增量](../../assets/images/qwen3-4b-dspark-ablation/rollout-mal-gains.svg){ width="100%" }
+
+图中标注为 1.3M Engram（Vector gate，Engram-only，step 2659）相对 DSpark (Muon) 的 MAL 增量。
 
 <p class="dspark-subheading" id="rollout-subset-gsm8k">GSM8K (0-shot)</p>
 
@@ -2335,7 +2336,7 @@ DFlash (Muon) 为外部对比方法，对应 checkpoint `dflash-rollout10-dp7-10
 
 ### 4.8 Markov MLA {#backbone-mla-markov-mla}
 
-DSpark 和 Backbone MLA + Markov MLA 均采用 online training，学习率为 `3e-4`，训练 1 个 epoch。评测时，客户端并发数与服务端最大请求数均为 32。
+DSpark 和 Backbone MLA + Markov MLA 均采用 online training，学习率为 `3e-4`，训练 1 个 epoch。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -2448,50 +2449,3 @@ DrawSpec 将五层 backbone 分为四层预计算和一层条件化，最后一�
 </figure>
 
 两组输出长度接近，DrawSpec 的 MAL 下降约 14.7%。
-
-## 5 历史评测 {#_7}
-
-<details markdown="1">
-<summary>GSM8K 评测脚本对照（官方权重）</summary>
-
-使用官方 draft 权重 `deepseek-ai/dspark_qwen3_4b_block7`，在 target temperature 为 1、top-p 为 1、top-k 为 -1、min-p 为 0 且 draft 采用概率采样时，DeepSpec 和本文脚本在 GSM8K 0-shot 上的 MAL 分别为 6.1305 和 6.1511，平均每题输出长度分别为 305.63 和 248.38 个 token。DeepSpec 的提示要求逐步推理并用 `\boxed{}` 标出答案。
-
-</details>
-
-<details markdown="1">
-<summary>早期 online / offline 评测记录</summary>
-
-### 5.1 Online training 与官方权重 {#online-training}
-
-在 vLLM 服务上评测 GSM8K test 全集 1,319 题。自训练 baseline 训练至 step 2616（约 1 epoch）。Prompt 使用 `Question: {question}\nAnswer:` 格式。Target 使用 **non-thinking**，采样参数为 **temperature=0.7、top-p=0.8、top-k=20、min-p=0**；Draft 均采用 **greedy**，每轮提出 7 个 draft tokens。
-
-<figure class="dspark-table-figure" markdown="1">
-
-<div class="js-sortable-table estimate-position-rates js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
-
-| 权重 | 峰值学习率 | MAL | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
-| --- | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 自训练 Online | \(3\times10^{-4}\) | 4.3013 | 85.29% | 70.73% | 56.23% | 42.57% | 32.30% | 24.66% | 18.34% |
-| 官方权重 | — | 5.1804 | 89.00% | 78.72% | 68.65% | 58.42% | 49.22% | 40.80% | 33.21% |
-
-</div>
-
-<figcaption>GSM8K 上 online 训练权重与官方权重的接受率</figcaption>
-</figure>
-
-### 5.2 Offline training（5-shot） {#offline-training5-shot}
-
-<figure class="dspark-table-figure" markdown="1">
-
-<div class="js-sortable-table estimate-position-rates js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
-
-| 权重 | 峰值学习率 | MAL | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
-| --- | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 自训练 Offline | \(6\times10^{-4}\) | 4.5908 | 86.33% | 73.03% | 60.17% | 48.10% | 38.23% | 29.82% | 23.40% |
-
-</div>
-
-<figcaption>Offline 训练权重在 GSM8K (5-shot) 上的接受率</figcaption>
-</figure>
-
-</details>
