@@ -1076,7 +1076,7 @@ GQA baseline 采用 online training，以下结果来自 step 2616（约 1 个 e
 
 ### 4.5 MAL vs. Markov-Engram {#mal-vs-markov-engram}
 
-Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，以下结果来自 step 7974（约 3 个 epoch）的 checkpoint，评测均为 greedy 验证。表中 DSpark 行为 4.2 节第 3 个 epoch 的结果，两者训练量相同。2.6M Engram 配置同样训练至 step 7974，GSM8K 包含 0-shot 和 5-shot 结果。0.13M 配置的 GSM8K 包含 0-shot 与 5-shot 结果，分别与相同 shot 设置的 DSpark 对比。其他基准的设置与 4.2 节一致。
+Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，以下结果来自 step 7974（约 3 个 epoch）的 checkpoint，评测均为 greedy 验证。表中 DSpark 行为 4.2 节第 3 个 epoch 的结果，两者训练量相同。2.6M Engram 配置同样训练至 step 7974，GSM8K 包含 0-shot 和 5-shot 结果。0.13M 配置的 GSM8K 包含 0-shot 与 5-shot 结果，分别与相同 shot 设置的 DSpark 对比。 Markov RNN 为 Markov head 的另一结构变体，训练设置与 Markov-Engram 相同（step 7974，约 3 epoch），GSM8K 仅评测 0-shot。其他基准的设置与 4.2 节一致。
 
 
 <p class="dspark-subheading" id="engram-gsm8k-0-shot">GSM8K (0-shot)</p>
@@ -1090,13 +1090,14 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 
 | 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
 | --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| DSpark {: data-conditional="93.07% 92.64% 92.15% 92.19% 91.55% 91.39% 90.64%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.16**</u> | 93.07% | 86.22% | 79.45% | 73.24% | 67.05% | 61.28% | 55.54% | 77.03 | 252.23 |
+| DSpark {: data-conditional="93.07% 92.64% 92.15% 92.19% 91.55% 91.39% 90.64%"} | 0.0 | 1.0 | -1 | greedy | **6.16** | 93.07% | 86.22% | 79.45% | 73.24% | 67.05% | 61.28% | 55.54% | 77.03 | 252.23 |
 | Markov-Engram (0.13M) {: data-conditional="93.10% 92.52% 91.82% 92.10% 91.54% 91.32% 91.29%"} | 0.0 | 1.0 | -1 | greedy | **6.14** | 93.10% | 86.14% | 79.09% | 72.84% | 66.68% | 60.89% | 55.59% | 77.03 | 252.23 |
 | Markov-Engram (2.6M) {: data-conditional="93.05% 92.25% 91.66% 92.08% 91.39% 91.44% 91.02%"} | 0.0 | 1.0 | -1 | greedy | **6.12** | 93.05% | 85.84% | 78.68% | 72.44% | 66.21% | 60.54% | 55.11% | 77.03 | 252.23 |
+| Markov RNN {: data-conditional="93.32% 92.77% 92.09% 92.71% 92.15% 91.98% 91.57%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.22**</u> | 93.32% | 86.57% | 79.72% | 73.91% | 68.11% | 62.65% | 57.37% | 77.03 | 252.23 |
 
 </div>
 
-<figcaption>GSM8K (0-shot) 上 DSpark 与 Markov-Engram（0.13M、2.6M）的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
+<figcaption>GSM8K (0-shot) 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
 </figure>
 
 </details>
@@ -1111,13 +1112,14 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 
 | 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
 | --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| DSpark {: data-conditional="89.81% 89.54% 89.81% 90.55% 90.37% 90.28% 89.56%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.68**</u> | 89.81% | 80.41% | 72.22% | 65.40% | 59.10% | 53.35% | 47.79% | 77.03 | 247.90 |
+| DSpark {: data-conditional="89.81% 89.54% 89.81% 90.55% 90.37% 90.28% 89.56%"} | 1.0 | 1.0 | -1 | greedy | **5.68** | 89.81% | 80.41% | 72.22% | 65.40% | 59.10% | 53.35% | 47.79% | 77.03 | 247.90 |
 | Markov-Engram (0.13M) {: data-conditional="89.62% 89.46% 89.54% 90.62% 90.01% 89.90% 90.00%"} | 1.0 | 1.0 | -1 | greedy | **5.65** | 89.62% | 80.17% | 71.79% | 65.06% | 58.55% | 52.64% | 47.37% | 77.03 | 246.70 |
 | Markov-Engram (2.6M) {: data-conditional="89.38% 89.02% 89.28% 90.43% 89.98% 89.86% 89.59%"} | 1.0 | 1.0 | -1 | greedy | **5.60** | 89.38% | 79.56% | 71.04% | 64.24% | 57.80% | 51.94% | 46.53% | 77.03 | 249.72 |
+| Markov RNN {: data-conditional="89.74% 89.57% 90.06% 90.88% 90.61% 90.69% 90.17%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.71**</u> | 89.74% | 80.38% | 72.39% | 65.79% | 59.61% | 54.06% | 48.75% | 77.03 | 248.55 |
 
 </div>
 
-<figcaption>GSM8K (0-shot) 上 DSpark 与 Markov-Engram（0.13M、2.6M）的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
+<figcaption>GSM8K (0-shot) 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
 </figure>
 
 <figure class="dspark-table-figure" markdown="1">
@@ -1127,12 +1129,13 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
 | --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | DSpark {: data-conditional="92.50% 91.45% 91.02% 90.86% 90.22% 90.13% 89.38%"} | 1.0 | 1.0 | -1 | probabilistic | **5.95** | 92.50% | 84.59% | 76.99% | 69.96% | 63.11% | 56.89% | 50.85% | 77.03 | 248.61 |
-| Markov-Engram (0.13M) {: data-conditional="92.64% 91.29% 90.88% 91.33% 90.16% 90.44% 89.92%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.96**</u> | 92.64% | 84.58% | 76.86% | 70.20% | 63.29% | 57.24% | 51.47% | 77.03 | 248.82 |
+| Markov-Engram (0.13M) {: data-conditional="92.64% 91.29% 90.88% 91.33% 90.16% 90.44% 89.92%"} | 1.0 | 1.0 | -1 | probabilistic | **5.96** | 92.64% | 84.58% | 76.86% | 70.20% | 63.29% | 57.24% | 51.47% | 77.03 | 248.82 |
 | Markov-Engram (2.6M) {: data-conditional="92.05% 91.07% 90.86% 90.72% 90.23% 90.25% 89.62%"} | 1.0 | 1.0 | -1 | probabilistic | **5.90** | 92.05% | 83.83% | 76.17% | 69.10% | 62.35% | 56.27% | 50.43% | 77.03 | 252.21 |
+| Markov RNN {: data-conditional="92.83% 91.60% 91.23% 91.40% 90.96% 91.21% 90.81%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**6.03**</u> | 92.83% | 85.04% | 77.58% | 70.91% | 64.50% | 58.83% | 53.42% | 77.03 | 247.68 |
 
 </div>
 
-<figcaption>GSM8K (0-shot) 上 DSpark 与 Markov-Engram（0.13M、2.6M）的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
+<figcaption>GSM8K (0-shot) 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
 </figure>
 
 </details>
@@ -1213,10 +1216,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="90.44% 88.46% 89.62% 89.61% 89.16% 89.29% 87.20%"} | 0.0 | 1.0 | -1 | greedy | **5.59** | 90.44% | 80.01% | 71.70% | 64.25% | 57.28% | 51.15% | 44.60% | 167.22 | 355.60 |
 | Markov-Engram (0.13M) {: data-conditional="90.35% 88.61% 90.38% 89.91% 89.23% 89.94% 88.01%"} | 0.0 | 1.0 | -1 | greedy | **5.64** | 90.35% | 80.06% | 72.36% | 65.06% | 58.05% | 52.21% | 45.95% | 167.22 | 355.60 |
 | Markov-Engram (2.6M) {: data-conditional="90.33% 88.33% 90.36% 89.58% 90.22% 90.04% 89.20%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.64**</u> | 90.33% | 79.79% | 72.09% | 64.58% | 58.27% | 52.47% | 46.80% | 167.22 | 355.60 |
+| Markov RNN {: data-conditional="89.99% 88.87% 90.05% 89.93% 88.84% 90.53% 88.84%"} | 0.0 | 1.0 | -1 | greedy | **5.63** | 89.99% | 79.97% | 72.01% | 64.76% | 57.53% | 52.08% | 46.27% | 167.22 | 355.60 |
 
 </div>
 
-<figcaption>HumanEval 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
+<figcaption>HumanEval 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
 </figure>
 
 </details>
@@ -1234,10 +1238,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="89.27% 87.15% 89.17% 88.80% 89.73% 88.63% 87.34%"} | 1.0 | 1.0 | -1 | greedy | **5.45** | 89.27% | 77.79% | 69.37% | 61.60% | 55.27% | 48.99% | 42.79% | 167.22 | 347.03 |
 | Markov-Engram (0.13M) {: data-conditional="88.70% 88.08% 89.84% 89.68% 89.71% 88.97% 88.25%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.51**</u> | 88.70% | 78.12% | 70.19% | 62.94% | 56.46% | 50.24% | 44.33% | 167.22 | 345.15 |
 | Markov-Engram (2.6M) {: data-conditional="87.72% 87.21% 89.49% 89.13% 89.57% 89.79% 88.99%"} | 1.0 | 1.0 | -1 | greedy | **5.41** | 87.72% | 76.50% | 68.46% | 61.02% | 54.65% | 49.07% | 43.67% | 167.22 | 355.76 |
+| Markov RNN {: data-conditional="88.59% 88.28% 88.74% 89.91% 89.11% 90.11% 88.38%"} | 1.0 | 1.0 | -1 | greedy | **5.49** | 88.59% | 78.21% | 69.40% | 62.40% | 55.60% | 50.10% | 44.28% | 167.22 | 342.74 |
 
 </div>
 
-<figcaption>HumanEval 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
+<figcaption>HumanEval 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
 </figure>
 
 <figure class="dspark-table-figure" markdown="1">
@@ -1249,10 +1254,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="90.35% 88.34% 88.45% 89.13% 88.28% 88.75% 85.66%"} | 1.0 | 1.0 | -1 | probabilistic | **5.51** | 90.35% | 79.82% | 70.60% | 62.93% | 55.55% | 49.30% | 42.23% | 167.22 | 351.16 |
 | Markov-Engram (0.13M) {: data-conditional="90.76% 88.58% 88.96% 89.20% 87.75% 88.77% 87.25%"} | 1.0 | 1.0 | -1 | probabilistic | **5.55** | 90.76% | 80.39% | 71.52% | 63.79% | 55.98% | 49.69% | 43.36% | 167.22 | 347.34 |
 | Markov-Engram (2.6M) {: data-conditional="89.79% 88.38% 89.73% 89.54% 89.29% 88.37% 87.77%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.56**</u> | 89.79% | 79.36% | 71.21% | 63.76% | 56.93% | 50.31% | 44.16% | 167.22 | 342.12 |
+| Markov RNN {: data-conditional="89.32% 88.69% 89.49% 89.76% 88.22% 88.96% 87.53%"} | 1.0 | 1.0 | -1 | probabilistic | **5.53** | 89.32% | 79.22% | 70.89% | 63.63% | 56.14% | 49.94% | 43.71% | 167.22 | 350.65 |
 
 </div>
 
-<figcaption>HumanEval 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
+<figcaption>HumanEval 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
 </figure>
 
 </details>
@@ -1273,10 +1279,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="76.33% 74.19% 73.95% 75.41% 76.69% 77.93% 79.62%"} | 0.0 | 1.0 | -1 | greedy | **3.65** | 76.33% | 56.63% | 41.88% | 31.58% | 24.22% | 18.87% | 15.03% | 330.07 | 496.62 |
 | Markov-Engram (0.13M) {: data-conditional="76.54% 74.48% 75.18% 76.53% 77.05% 78.66% 78.88%"} | 0.0 | 1.0 | -1 | greedy | **3.70** | 76.54% | 57.00% | 42.86% | 32.80% | 25.27% | 19.88% | 15.68% | 330.08 | 496.63 |
 | Markov-Engram (2.6M) {: data-conditional="76.88% 74.37% 75.24% 76.17% 77.25% 78.82% 79.44%"} | 0.0 | 1.0 | -1 | greedy | <u>**3.71**</u> | 76.88% | 57.17% | 43.02% | 32.77% | 25.31% | 19.95% | 15.85% | 330.07 | 496.62 |
+| Markov RNN {: data-conditional="76.60% 74.14% 75.00% 75.75% 77.53% 79.10% 80.35%"} | 0.0 | 1.0 | -1 | greedy | **3.69** | 76.60% | 56.80% | 42.60% | 32.27% | 25.02% | 19.79% | 15.90% | 330.08 | 496.63 |
 
 </div>
 
-<figcaption>MT-Bench 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
+<figcaption>MT-Bench 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
 </figure>
 
 </details>
@@ -1293,11 +1300,12 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | DSpark {: data-conditional="71.00% 70.54% 70.88% 73.18% 74.74% 76.94% 77.98%"} | 1.0 | 1.0 | -1 | greedy | **3.29** | 71.00% | 50.09% | 35.50% | 25.98% | 19.42% | 14.94% | 11.65% | 335.27 | 500.48 |
 | Markov-Engram (0.13M) {: data-conditional="70.87% 70.20% 71.51% 73.36% 74.19% 77.20% 78.62%"} | 1.0 | 1.0 | -1 | greedy | **3.28** | 70.87% | 49.75% | 35.58% | 26.10% | 19.36% | 14.95% | 11.75% | 329.58 | 493.81 |
-| Markov-Engram (2.6M) {: data-conditional="70.86% 70.73% 71.57% 73.14% 76.16% 76.83% 78.19%"} | 1.0 | 1.0 | -1 | greedy | <u>**3.30**</u> | 70.86% | 50.12% | 35.87% | 26.23% | 19.98% | 15.35% | 12.00% | 331.12 | 500.81 |
+| Markov-Engram (2.6M) {: data-conditional="70.86% 70.73% 71.57% 73.14% 76.16% 76.83% 78.19%"} | 1.0 | 1.0 | -1 | greedy | **3.30** | 70.86% | 50.12% | 35.87% | 26.23% | 19.98% | 15.35% | 12.00% | 331.12 | 500.81 |
+| Markov RNN {: data-conditional="70.97% 70.48% 71.99% 73.73% 75.60% 77.37% 77.40%"} | 1.0 | 1.0 | -1 | greedy | <u>**3.31**</u> | 70.97% | 50.02% | 36.01% | 26.55% | 20.07% | 15.53% | 12.02% | 327.12 | 499.96 |
 
 </div>
 
-<figcaption>MT-Bench 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
+<figcaption>MT-Bench 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
 </figure>
 
 <figure class="dspark-table-figure" markdown="1">
@@ -1307,12 +1315,13 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
 | --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | DSpark {: data-conditional="75.20% 72.59% 72.24% 72.92% 74.66% 74.51% 77.03%"} | 1.0 | 1.0 | -1 | probabilistic | **3.48** | 75.20% | 54.58% | 39.43% | 28.75% | 21.47% | 16.00% | 12.32% | 330.44 | 504.91 |
-| Markov-Engram (0.13M) {: data-conditional="74.81% 73.02% 72.96% 73.32% 75.03% 75.68% 77.24%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**3.50**</u> | 74.81% | 54.62% | 39.85% | 29.22% | 21.92% | 16.59% | 12.81% | 337.46 | 516.24 |
+| Markov-Engram (0.13M) {: data-conditional="74.81% 73.02% 72.96% 73.32% 75.03% 75.68% 77.24%"} | 1.0 | 1.0 | -1 | probabilistic | **3.50** | 74.81% | 54.62% | 39.85% | 29.22% | 21.92% | 16.59% | 12.81% | 337.46 | 516.24 |
 | Markov-Engram (2.6M) {: data-conditional="74.42% 72.75% 72.84% 73.63% 75.13% 77.09% 78.31%"} | 1.0 | 1.0 | -1 | probabilistic | **3.49** | 74.42% | 54.14% | 39.44% | 29.04% | 21.82% | 16.82% | 13.17% | 318.55 | 473.82 |
+| Markov RNN {: data-conditional="74.55% 73.26% 72.91% 74.34% 75.87% 76.15% 77.45%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**3.51**</u> | 74.55% | 54.61% | 39.82% | 29.60% | 22.46% | 17.10% | 13.25% | 325.71 | 491.28 |
 
 </div>
 
-<figcaption>MT-Bench 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
+<figcaption>MT-Bench 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
 </figure>
 
 </details>
@@ -1332,11 +1341,12 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | DSpark {: data-conditional="93.08% 92.05% 92.07% 92.06% 92.02% 92.02% 90.87%"} | 0.0 | 1.0 | -1 | greedy | **6.14** | 93.08% | 85.68% | 78.89% | 72.62% | 66.83% | 61.50% | 55.88% | 98.16 | 920.65 |
 | Markov-Engram (0.13M) {: data-conditional="93.00% 92.30% 92.33% 92.41% 92.36% 92.05% 91.43%"} | 0.0 | 1.0 | -1 | greedy | **6.18** | 93.00% | 85.84% | 79.25% | 73.24% | 67.64% | 62.26% | 56.93% | 98.16 | 920.65 |
-| Markov-Engram (2.6M) {: data-conditional="93.10% 92.32% 92.31% 92.42% 92.29% 91.95% 91.51%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.19**</u> | 93.10% | 85.95% | 79.34% | 73.32% | 67.67% | 62.23% | 56.95% | 98.16 | 920.65 |
+| Markov-Engram (2.6M) {: data-conditional="93.10% 92.32% 92.31% 92.42% 92.29% 91.95% 91.51%"} | 0.0 | 1.0 | -1 | greedy | **6.19** | 93.10% | 85.95% | 79.34% | 73.32% | 67.67% | 62.23% | 56.95% | 98.16 | 920.65 |
+| Markov RNN {: data-conditional="93.06% 92.45% 92.34% 92.44% 92.50% 92.35% 91.72%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.20**</u> | 93.06% | 86.04% | 79.45% | 73.44% | 67.94% | 62.74% | 57.55% | 98.16 | 920.65 |
 
 </div>
 
-<figcaption>MATH-500 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
+<figcaption>MATH-500 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
 </figure>
 
 </details>
@@ -1354,10 +1364,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="81.47% 84.03% 86.30% 87.88% 88.75% 88.54% 87.51%"} | 1.0 | 1.0 | -1 | greedy | **4.84** | 81.47% | 68.46% | 59.08% | 51.92% | 46.08% | 40.80% | 35.71% | 98.16 | 899.90 |
 | Markov-Engram (0.13M) {: data-conditional="81.48% 84.25% 86.53% 87.80% 88.48% 88.29% 88.24%"} | 1.0 | 1.0 | -1 | greedy | **4.85** | 81.48% | 68.64% | 59.40% | 52.15% | 46.14% | 40.74% | 35.95% | 98.16 | 869.76 |
 | Markov-Engram (2.6M) {: data-conditional="81.55% 84.63% 86.80% 88.37% 88.55% 88.68% 88.28%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.89**</u> | 81.55% | 69.02% | 59.91% | 52.94% | 46.88% | 41.57% | 36.70% | 98.16 | 909.67 |
+| Markov RNN {: data-conditional="80.89% 84.03% 86.69% 87.92% 89.09% 88.87% 88.64%"} | 1.0 | 1.0 | -1 | greedy | **4.83** | 80.89% | 67.98% | 58.93% | 51.81% | 46.16% | 41.02% | 36.36% | 98.16 | 923.81 |
 
 </div>
 
-<figcaption>MATH-500 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
+<figcaption>MATH-500 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
 </figure>
 
 <figure class="dspark-table-figure" markdown="1">
@@ -1369,10 +1380,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="89.22% 88.31% 88.00% 88.01% 88.23% 87.93% 87.30%"} | 1.0 | 1.0 | -1 | probabilistic | **5.41** | 89.22% | 78.79% | 69.34% | 61.02% | 53.84% | 47.34% | 41.33% | 98.16 | 911.74 |
 | Markov-Engram (0.13M) {: data-conditional="89.28% 88.30% 88.39% 88.69% 88.69% 88.76% 88.40%"} | 1.0 | 1.0 | -1 | probabilistic | **5.46** | 89.28% | 78.84% | 69.69% | 61.80% | 54.81% | 48.65% | 43.00% | 98.16 | 879.23 |
 | Markov-Engram (2.6M) {: data-conditional="89.40% 88.68% 88.63% 88.68% 89.06% 88.47% 88.30%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.49**</u> | 89.40% | 79.28% | 70.26% | 62.31% | 55.49% | 49.09% | 43.35% | 98.16 | 889.68 |
+| Markov RNN {: data-conditional="89.30% 88.28% 88.62% 88.96% 89.24% 88.99% 88.40%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.49**</u> | 89.30% | 78.84% | 69.86% | 62.15% | 55.46% | 49.35% | 43.63% | 98.16 | 889.52 |
 
 </div>
 
-<figcaption>MATH-500 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
+<figcaption>MATH-500 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
 </figure>
 
 </details>
@@ -1393,10 +1405,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="92.39% 91.58% 91.27% 91.30% 91.94% 91.30% 90.80%"} | 0.0 | 1.0 | -1 | greedy | **6.03** | 92.39% | 84.62% | 77.23% | 70.51% | 64.83% | 59.19% | 53.74% | 128.93 | 2963.73 |
 | Markov-Engram (0.13M) {: data-conditional="92.09% 91.25% 91.85% 91.79% 92.08% 91.79% 90.93%"} | 0.0 | 1.0 | -1 | greedy | **6.04** | 92.09% | 84.03% | 77.18% | 70.84% | 65.23% | 59.87% | 54.44% | 128.93 | 2963.73 |
 | Markov-Engram (2.6M) {: data-conditional="92.53% 90.90% 91.75% 92.15% 91.91% 92.25% 90.61%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.05**</u> | 92.53% | 84.11% | 77.17% | 71.11% | 65.36% | 60.29% | 54.63% | 128.93 | 2963.73 |
+| Markov RNN {: data-conditional="92.15% 91.33% 91.66% 91.93% 92.48% 92.11% 91.14%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.05**</u> | 92.15% | 84.16% | 77.14% | 70.91% | 65.58% | 60.41% | 55.06% | 128.93 | 2963.73 |
 
 </div>
 
-<figcaption>AIME 2024 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
+<figcaption>AIME 2024 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
 </figure>
 
 </details>
@@ -1414,10 +1427,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="74.42% 78.69% 81.50% 82.56% 84.05% 83.53% 84.05%"} | 1.0 | 1.0 | -1 | greedy | **4.04** | 74.42% | 58.57% | 47.74% | 39.41% | 33.12% | 27.67% | 23.26% | 128.93 | 2863.17 |
 | Markov-Engram (0.13M) {: data-conditional="75.63% 79.00% 81.56% 83.49% 84.84% 84.21% 83.27%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.13**</u> | 75.63% | 59.75% | 48.73% | 40.69% | 34.52% | 29.07% | 24.21% | 128.93 | 2840.43 |
 | Markov-Engram (2.6M) {: data-conditional="72.49% 76.79% 79.24% 82.21% 83.74% 83.59% 83.04%"} | 1.0 | 1.0 | -1 | greedy | **3.85** | 72.49% | 55.67% | 44.11% | 36.26% | 30.36% | 25.38% | 21.08% | 128.93 | 2684.70 |
+| Markov RNN {: data-conditional="74.96% 78.41% 80.62% 83.38% 83.48% 83.58% 83.97%"} | 1.0 | 1.0 | -1 | greedy | **4.04** | 74.96% | 58.78% | 47.39% | 39.51% | 32.98% | 27.57% | 23.15% | 128.93 | 2683.00 |
 
 </div>
 
-<figcaption>AIME 2024 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
+<figcaption>AIME 2024 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
 </figure>
 
 <figure class="dspark-table-figure" markdown="1">
@@ -1429,10 +1443,11 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 | DSpark {: data-conditional="85.62% 84.28% 84.17% 83.20% 84.69% 83.52% 82.40%"} | 1.0 | 1.0 | -1 | probabilistic | **4.77** | 85.62% | 72.16% | 60.74% | 50.53% | 42.80% | 35.74% | 29.45% | 128.93 | 2817.67 |
 | Markov-Engram (0.13M) {: data-conditional="86.14% 85.08% 85.53% 85.63% 85.31% 84.41% 84.41%"} | 1.0 | 1.0 | -1 | probabilistic | **4.93** | 86.14% | 73.29% | 62.68% | 53.67% | 45.79% | 38.65% | 32.63% | 128.93 | 2524.13 |
 | Markov-Engram (2.6M) {: data-conditional="86.71% 86.00% 85.05% 86.03% 84.75% 84.60% 83.66%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.97**</u> | 86.71% | 74.57% | 63.42% | 54.56% | 46.23% | 39.11% | 32.72% | 128.93 | 2520.67 |
+| Markov RNN {: data-conditional="85.11% 84.67% 84.41% 83.90% 84.90% 84.91% 83.81%"} | 1.0 | 1.0 | -1 | probabilistic | **4.80** | 85.11% | 72.07% | 60.84% | 51.04% | 43.34% | 36.80% | 30.84% | 128.93 | 2966.53 |
 
 </div>
 
-<figcaption>AIME 2024 上 DSpark 与 Markov-Engram 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
+<figcaption>AIME 2024 上 DSpark、Markov-Engram 与 Markov RNN 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
 </figure>
 
 </details>
