@@ -1496,6 +1496,77 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 
 “1.3M (Muon + AdamW)” 配置中，DSpark 部分使用 Muon，Engram 使用 AdamW，以下结果来自 step 2659 checkpoint。
 
+<p class="dspark-subheading" id="engram-subset-overall">Overall</p>
+
+对上述五个测试集取等权宏平均：每个模型的 MAL 与 pos-1 至 pos-7 均为五个基准的等权平均值，条件接受率由平均后的累计值逐位相除得到。
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark (AdamW) {: data-conditional="86.03% 85.18% 85.46% 86.31% 86.36% 86.25% 85.10%"} | 0.0 | 1.0 | -1 | greedy | **4.97** | 86.03% | 73.28% | 62.63% | 54.05% | 46.68% | 40.26% | 34.26% |
+| DSpark (Muon) {: data-conditional="86.24% 85.18% 85.55% 86.04% 86.23% 86.14% 84.65%"} | 0.0 | 1.0 | -1 | greedy | **4.97** | 86.24% | 73.46% | 62.85% | 54.07% | 46.63% | 40.16% | 34.00% |
+| 0.13M {: data-conditional="85.84% 85.04% 85.75% 86.71% 86.57% 86.71% 85.78%"} | 0.0 | 1.0 | -1 | greedy | <u>**4.98**</u> | 85.84% | 73.00% | 62.59% | 54.27% | 46.98% | 40.74% | 34.95% |
+| 1.3M {: data-conditional="85.27% 84.57% 85.55% 86.04% 86.39% 86.50% 85.78%"} | 0.0 | 1.0 | -1 | greedy | **4.92** | 85.27% | 72.12% | 61.69% | 53.08% | 45.86% | 39.67% | 34.03% |
+| 2.6M {: data-conditional="85.09% 84.62% 85.49% 86.33% 86.41% 86.53% 85.53%"} | 0.0 | 1.0 | -1 | greedy | **4.91** | 85.09% | 72.00% | 61.55% | 53.13% | 45.91% | 39.73% | 33.98% |
+| 1.3M (Engram-only) {: data-conditional="85.68% 85.06% 85.59% 86.71% 86.58% 86.62% 85.63%"} | 0.0 | 1.0 | -1 | greedy | **4.97** | 85.68% | 72.88% | 62.37% | 54.09% | 46.83% | 40.56% | 34.73% |
+| 1.3M (Muon + AdamW) {: data-conditional="84.98% 84.49% 85.39% 85.92% 86.23% 86.31% 85.11%"} | 0.0 | 1.0 | -1 | greedy | **4.89** | 84.98% | 71.79% | 61.30% | 52.67% | 45.41% | 39.20% | 33.36% |
+
+</div>
+
+<figcaption>五个测试集的宏平均接受率（T = 0，Greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark (AdamW) {: data-conditional="78.27% 79.29% 81.41% 82.91% 83.18% 83.22% 82.22%"} | 1.0 | 1.0 | -1 | greedy | **4.20** | 78.27% | 62.06% | 50.52% | 41.89% | 34.85% | 29.00% | 23.84% |
+| DSpark (Muon) {: data-conditional="78.50% 79.53% 81.12% 82.46% 83.26% 82.77% 82.24%"} | 1.0 | 1.0 | -1 | greedy | **4.21** | 78.50% | 62.43% | 50.64% | 41.76% | 34.77% | 28.78% | 23.67% |
+| 0.13M {: data-conditional="78.52% 79.68% 81.52% 83.28% 83.51% 83.55% 83.40%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.24**</u> | 78.52% | 62.57% | 51.00% | 42.47% | 35.47% | 29.63% | 24.71% |
+| 1.3M {: data-conditional="77.69% 79.13% 81.35% 82.79% 83.44% 83.60% 83.57%"} | 1.0 | 1.0 | -1 | greedy | **4.18** | 77.69% | 61.47% | 50.01% | 41.40% | 34.54% | 28.88% | 24.13% |
+| 2.6M {: data-conditional="77.32% 78.86% 81.21% 82.64% 83.16% 83.58% 83.01%"} | 1.0 | 1.0 | -1 | greedy | **4.15** | 77.32% | 60.97% | 49.51% | 40.92% | 34.03% | 28.44% | 23.61% |
+| 1.3M (Engram-only) {: data-conditional="78.23% 79.64% 81.48% 83.35% 83.62% 83.96% 82.74%"} | 1.0 | 1.0 | -1 | greedy | **4.23** | 78.23% | 62.30% | 50.76% | 42.31% | 35.38% | 29.70% | 24.57% |
+| 1.3M (Muon + AdamW) {: data-conditional="77.41% 78.78% 81.04% 82.34% 82.83% 83.46% 82.73%"} | 1.0 | 1.0 | -1 | greedy | **4.14** | 77.41% | 60.99% | 49.42% | 40.69% | 33.71% | 28.13% | 23.27% |
+
+</div>
+
+<figcaption>五个测试集的宏平均接受率（T = 1，Greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark (AdamW) {: data-conditional="82.62% 81.73% 81.78% 82.44% 82.37% 82.42% 81.58%"} | 1.0 | 1.0 | -1 | probabilistic | **4.45** | 82.62% | 67.52% | 55.22% | 45.53% | 37.50% | 30.91% | 25.21% |
+| DSpark (Muon) {: data-conditional="83.07% 81.63% 81.70% 82.22% 82.36% 82.19% 80.95%"} | 1.0 | 1.0 | -1 | probabilistic | **4.45** | 83.07% | 67.81% | 55.40% | 45.54% | 37.51% | 30.83% | 24.95% |
+| 0.13M {: data-conditional="82.57% 81.28% 81.91% 82.93% 83.00% 83.16% 82.32%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.46**</u> | 82.57% | 67.11% | 54.97% | 45.58% | 37.84% | 31.46% | 25.90% |
+| 1.3M {: data-conditional="81.73% 80.83% 81.69% 82.41% 82.91% 82.69% 82.52%"} | 1.0 | 1.0 | -1 | probabilistic | **4.39** | 81.73% | 66.06% | 53.97% | 44.47% | 36.87% | 30.49% | 25.16% |
+| 2.6M {: data-conditional="81.64% 81.00% 81.86% 82.58% 82.56% 82.91% 82.27%"} | 1.0 | 1.0 | -1 | probabilistic | **4.39** | 81.64% | 66.13% | 54.13% | 44.70% | 36.90% | 30.60% | 25.17% |
+| 1.3M (Engram-only) {: data-conditional="82.13% 81.41% 82.03% 82.95% 82.76% 83.21% 81.99%"} | 1.0 | 1.0 | -1 | probabilistic | **4.44** | 82.13% | 66.86% | 54.85% | 45.49% | 37.65% | 31.33% | 25.69% |
+| 1.3M (Muon + AdamW) {: data-conditional="81.61% 80.42% 81.33% 82.11% 82.85% 82.68% 82.18%"} | 1.0 | 1.0 | -1 | probabilistic | **4.35** | 81.61% | 65.63% | 53.37% | 43.83% | 36.31% | 30.02% | 24.67% |
+
+</div>
+
+<figcaption>五个测试集的宏平均接受率（T = 1，Probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
 <p class="dspark-subheading" id="engram-subset-gsm8k">GSM8K (0-shot)</p>
 
 <details class="dspark-temperature" open markdown="1">
