@@ -6,8 +6,6 @@
 
 DSpark baseline 读取 Qwen3-4B 的中间层隐藏状态，用五层 GQA backbone 并行预测接下来 7 个位置的基础 logits，再由 Markov head 根据前一个 token 逐步修正。Target、token embedding 和 LM head 均冻结。并行预测与顺序采样的推导见 [Speculative Decoding §5.2 DSpark](speculative-decoding.md#52-dspark)。
 
-下表列出 baseline 的模型配置。
-
 <figure class="dspark-table-figure" markdown="1">
 
 | **项目** | 设置 |
@@ -102,7 +100,9 @@ g_i=\sigma\!\left(\frac{q_i^\top k_i}{\sqrt{256}}\right),\qquad
 \ell_i=\ell_i^0+W_2\!\left(W_1[x_{i-1}]+g_i W_V m_i\right).
 $$
 
-\(W_V\) 以零初始化，使训练起点的 logits 与同 seed 的 baseline 一致。下表按单个预测位置列出计算维度，7 个位置共享全部参数。
+其中 \(\sigma\) 为 sigmoid，\(\ell_i^0\) 为 backbone hidden 经冻结 LM head 得到的基础 logits，\(\ell_i\) 为加入 Markov 修正后的最终 logits。\(W_V\) 将记忆投影为 256 维修正向量，并以零初始化，使训练起点的 logits 与同 seed 的 baseline 一致。
+
+下表按单个预测位置列出计算维度，所有预测位置共享参数。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -125,6 +125,66 @@ $$
 
 <figcaption>Markov-Engram 各环节的维度与相对 baseline 的新增参数量</figcaption>
 </figure>
+
+#### Signed-Square-Root Gate {#signed-square-root-gate}
+
+标量门控还可在 sigmoid 前加入保留符号的平方根变换。令 \(s_i=q_i^\top k_i/\sqrt{256}\)，变换后使用 \(g_i=\sigma\!\left(\operatorname{sign}(s_i)\sqrt{\max(|s_i|,10^{-6})}\right)\)，其中 \(\operatorname{sign}\) 为符号函数。该变换可与 Value Gate 叠加，不增加参数；未单独标注的实验使用原始门控公式。
+
+#### Context-Conditioned Value Gate {#hidden-gate}
+
+Context-Conditioned Value Gate（上下文条件化值门控，简称 **Value Gate**）在 Markov-Engram 的标量门控之外，增加由 backbone hidden 控制的逐维门控。原来的 \(g_i\) 调节整条记忆的强度，新增的 \(a_i\) 决定其中哪些修正分量被增强或抑制。
+
+令 \(h_i\in\mathbb{R}^{2560}\) 为负责预测 \(x_i\) 的 backbone hidden，\(m_i\) 为上述 n-gram 记忆，则：
+
+$$
+a_i=2\sigma\!\left(W_a\operatorname{RMSNorm}(h_i)+b_a\right)
+\in(0,2)^{256},\qquad v_i=W_Vm_i,
+$$
+
+$$
+\ell_i=\ell_i^0+W_2\!\left(W_1[x_{i-1}]+g_i\left(a_i\odot v_i\right)\right).
+$$
+
+其中 \(W_a\in\mathbb{R}^{256\times2560}\) 和 \(b_a\in\mathbb{R}^{256}\) 为可训练的门控投影权重与偏置，\(v_i\in\mathbb{R}^{256}\) 为记忆投影后的修正向量。\(\odot\) 表示逐元素相乘，\(g_i\) 沿用上述 Q/K 标量门控。
+
+\(W_a\) 和 \(b_a\) 均以零初始化，使 \(a_i\) 的每个分量均为 1，起点保持原有 Engram 的行为。新增一层 RMSNorm 和一个带 bias 的 \(2560\to256\) 投影，共 **658,176** 个参数，7 个预测位置共享。
+
+#### Mixed Heads {#mixed-heads}
+
+Mixed Heads 在连续 2-gram、3-gram 之外，加入单个历史 token 和跳过中间 token 的组合。预测 \(x_i\) 时，各 head 的查表键如下，全部来自已知历史：
+
+<div class="dspark-three-line dspark-compact" markdown="1">
+
+| 查表键 | Head 数 | 每头桶数 |
+| --- | ---: | ---: |
+| \(x_{i-3}\) | 1 | 约 0.152M |
+| \(x_{i-2}\) | 1 | 约 0.152M |
+| \((x_{i-3},x_{i-1})\) | 3 | 约 1.31M |
+| \((x_{i-3},x_{i-2})\) | 3 | 约 1.31M |
+| \((x_{i-2},x_{i-1})\) | 8 | 约 1.31M |
+| \((x_{i-3},x_{i-2},x_{i-1})\) | 8 | 约 2.62M |
+
+</div>
+
+共 24 个 head，每头读出 16 维，拼接得到 384 维记忆。Q/K 宽度相应改为 384，标量门控的缩放分母为 \(\sqrt{384}\)；value 仍投影到 256 维，再与 \(W_1[x_{i-1}]\) 相加。
+
+这些查表键让不同局部序列共享部分记忆，例如中间 token 改变时，\((x_{i-3},x_{i-1})\) 仍可命中同一条记录。Mixed Heads 改变记忆的索引方式，可与上述两种门控叠加。
+
+#### Candidate-Conditioned Scoring {#candidate-conditioned-scoring}
+
+Candidate 方案保留原有 \(W_1\)、\(W_2\) 通路，由共享打分网络直接预测每个候选 token 的 logit 修正。先计算 baseline logits \(\ell_i^{\mathrm{base}}=\ell_i^0+W_2W_1[x_{i-1}]\)，选出分数最高的 32 个 token，组成候选集合 \(\mathcal C_i\)：
+
+$$
+\ell_i(u)=\ell_i^{\mathrm{base}}(u)+
+\begin{cases}
+F_\theta\!\left(h_i,E[x_{i-1}],E[u],m_i\right), & u\in\mathcal C_i,\\
+0, & u\notin\mathcal C_i.
+\end{cases}
+$$
+
+其中 \(u\) 为候选 token，\(E\) 为冻结的 target 输入 embedding 表，\(F_\theta\) 为所有候选和预测位置共享的可训练网络。\(h_i\)、前驱 embedding、候选 embedding 各为 2560 维，历史记忆 \(m_i\) 为 256 维；四路分别投影到 128 维，拼接后经 \(512\to128\to1\) 的两层网络，中间使用 SiLU，输出一个标量修正。它替代原有 Engram 的门控与 value 读出，让修正同时依赖上下文、历史记忆和候选身份。
+
+记忆仍由截至 \(x_{i-1}\) 的 2-gram、3-gram 查表得到，各 8 个 head、每头 16 维，每头桶数分别约 1.31M、2.62M。候选 \(u\) 仅用于打分，不参与历史查表。候选集合由 baseline 自身选择；修正后仍在完整词表上计算损失和采样。打分网络的最后一层以零初始化，起点保持 baseline 输出。
 
 ## 2 Training Metrics {#_3}
 
@@ -216,16 +276,16 @@ Context-only 和 all-mask 的 \(\tau\) 分别下降 1.76% 和 1.61%，但影响�
 Offline 和 online 训练均使用预先生成的对话样本，由冻结的 Qwen3-4B 提供 target hidden states。每个样本最多采样 512 个 anchor，仅监督回复部分。DSpark 的损失为 \(0.1L_{\mathrm{CE}}+0.9L_{\mathrm{L1}}+L_{\mathrm{conf}}\)，位置权重为 \(\exp(-i/4)\)，其中 \(i=0,\ldots,6\)。
 
 - **Offline training** 用于第 2 节的训练消融。训练前先计算全部样本的 target hidden states 并缓存，供后续各轮训练复用。Draft 训练的 global batch size 为 512。峰值学习率为 \(6\times10^{-4}\)，warmup 占完整 26,160 步学习率计划的 4%。消融实验实际训练 2,616 个 optimizer step，约 1 个 epoch。
-- **Online training** 由 SGLang 在训练期间计算 target hidden states，训练框架从缓冲区读取并训练 draft。Target 计算下一批数据时，draft 可以并行训练当前批。MAL vs. Epochs 的 baseline 训练 draft 的 global batch size 为 504。Markov MLA 和 Markov GQA 的对比实验也采用 online training。
+- **Online training** 在训练期间由 SGLang 计算 target hidden states。MAL vs. Epochs 的 baseline 使用 global batch size 504；Markov MLA 和 Markov GQA 也采用 online training。
 
 <p class="dspark-subheading" id="_6">测试数据集</p>
 
-- **GSM8K** 收录小学数学应用题，通常需要多步算术运算才能得到答案。两种设置都使用全部 1,319 道测试题。提示模板用 `Question: …` 给出当前题目，在下一行用 `Answer:` 引出回答。0-shot 直接使用这一提示。5-shot 在每道测试题前附上相同的五组示例，取自训练集前五道题及其完整解答。[数据集](https://github.com/openai/grade-school-math)
-- **HumanEval** 包含 164 道 Python 函数补全题，每题给出函数签名和文档字符串，要求模型补全函数实现。[数据集](https://github.com/openai/human-eval)
-- **MT-Bench** 包含 80 组双轮对话。每组先给出一个问题，第二轮保留首轮问答作为上下文，再提出追问。[论文](https://arxiv.org/abs/2306.05685)
+- **GSM8K**：1,319 道小学数学测试题。提示为 `Question: …` 和 `Answer:`；5-shot 在此基础上加入训练集前五题及完整解答，0-shot 不加示例。[数据集](https://github.com/openai/grade-school-math)
+- **HumanEval**：164 道 Python 函数补全题。[数据集](https://github.com/openai/human-eval)
+- **MT-Bench**：80 组双轮对话，第二轮保留首轮问答作为上下文。[论文](https://arxiv.org/abs/2306.05685)
 - **MT-Bench-Zh** MT-Bench 的中文版本，同样为双轮对话评测。
-- **MATH-500** 收录从 MATH 测试集选出的 500 道竞赛数学题，涵盖代数、几何、数论等七个主题。本文使用全部 500 道题评测数学推理过程中的 draft token 接受率。[数据集](https://huggingface.co/datasets/HuggingFaceH4/MATH-500)
-- **AIME 2024** 收录 2024 年美国数学邀请赛（AIME I 和 AIME II）的全部 30 道题，每题的答案都是 0 至 999 的整数。本文对 AIME 和 MATH-500 使用相同的提示，要求模型逐步推理，并将最终答案写在 `\boxed{}` 中。[数据集](https://huggingface.co/datasets/Maxwell-Jia/AIME_2024)
+- **MATH-500**：500 道竞赛数学题，使用全部测试题。[数据集](https://huggingface.co/datasets/HuggingFaceH4/MATH-500)
+- **AIME 2024**：AIME I、II 共 30 道题。与 MATH-500 使用相同提示，要求逐步推理并将答案写在 `\boxed{}` 中。[数据集](https://huggingface.co/datasets/Maxwell-Jia/AIME_2024)
 
 <p class="dspark-subheading" id="metrics">Metrics</p>
 
@@ -248,11 +308,11 @@ $$
 =1+\sum_{i=0}^{6}\prod_{j=0}^{i}a_j.\tag{2}
 $$
 
-生成评测直接统计接受的 draft token 总数（`accepted`）和验证轮数（`rounds`）。实测平均接受长度 MAL 按 `1 + accepted / rounds` 计算，其中 1 表示 bonus token。MOL 为每题平均输出的 token 数。`pos-i` 表示前 $i$ 个候选 token 全部被接受的轮次占比。
+实测平均接受长度 MAL 为 \(1+\text{接受的 draft token 总数}/\text{验证轮数}\)，其中 1 表示 bonus token。`pos-i` 为前 \(i\) 个候选 token 全部被接受的轮次占比。MIT、MOT 分别为成功请求的平均输入、输出 token 数；MT-Bench 合并两轮请求统计。MOL 表示每题平均输出 token 数。
 
 ### 4.2 MAL vs. Epochs {#mal-vs-epochs}
 
-DSpark 在每个 epoch 包含 2658 个训练 step。pos-$k$ 表示一次起草中前 $k$ 个 token 连续被接受的比例。除 GSM8K (5-shot) 为普通 vLLM 评测外，其余结果均遵循 4.1 节的批次不变评测设置。MIT 和 MOT 分别为每个成功请求的平均输入和输出 token 数；MT-Bench 合并两轮统计。
+每个 epoch 包含 2658 个训练 step。除 GSM8K (5-shot) 使用普通 vLLM 评测外，其余结果采用 4.1 节的批次不变设置。
 
 <p class="dspark-subheading" id="gsm8k">GSM8K</p>
 
@@ -811,7 +871,7 @@ T 表示 target temperature，Top-p、Top-k 为 target 截断参数，min-p 固�
 
 ### 4.4 MAL vs. Attention {#mal-vs-attention}
 
-GQA baseline 采用 online training，以下结果来自 step 2616（约 1 个 epoch）的 checkpoint。MIT 和 MOT 分别为每个成功请求的平均输入和输出 token 数，MT-Bench 按两轮请求合并计算。
+GQA baseline 采用 online training，评测 checkpoint 为 step 2616（约 1 epoch）。
 
 <p class="dspark-subheading" id="attention-gsm8k">GSM8K</p>
 
@@ -1130,7 +1190,9 @@ GQA baseline 采用 online training，以下结果来自 step 2616（约 1 个 e
 
 ### 4.5 MAL vs. Markov-Engram {#mal-vs-markov-engram}
 
-Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，同时给出 step 2658（约 1 个 epoch）与 step 7974（约 3 个 epoch）两个 checkpoint 的结果；step 2658 行的训练量仅为 DSpark 行的 1/3，仅作训练进度参考，且未评测 GSM8K 5-shot。表中 DSpark 行为 4.2 节第 3 个 epoch 的结果，两者训练量相同。2.6M Engram 配置同样训练至 step 7974，GSM8K 包含 0-shot 和 5-shot 结果。0.13M 配置的 GSM8K 包含 0-shot 与 5-shot 结果，分别与相同 shot 设置的 DSpark 对比。 Markov RNN 为 Markov head 的另一结构变体，训练设置与 Markov-Engram 相同，同时给出 step 2658（约 1 个 epoch）与 step 7974（约 3 个 epoch）两个 checkpoint 的结果，step 2658 行训练量仅为 DSpark 行的 1/3；GSM8K 仅评测 0-shot。其他基准的设置与 4.2 节一致。
+所有模型采用 online training。DSpark 为训练 3 epoch 的对照；0.13M Engram 和 Markov RNN 分别评测 1、3 epoch，2.6M Engram 评测 3 epoch，对应 step 2658 和 7974。主要比较相同训练量的 3 epoch 结果。
+
+GSM8K 中，两组 Engram 的 3 epoch 结果包含 0-shot 和 5-shot，其余仅评测 0-shot。其他基准设置同 4.2 节。
 
 
 <p class="dspark-subheading" id="engram-gsm8k-0-shot">GSM8K (0-shot)</p>
@@ -1539,16 +1601,16 @@ Markov-Engram 的 0.13M 配置（结构见 1.4 节）采用 online training，�
 
 以下分析对应 Markov-Engram (0.13M) 配置，GSM8K 含 0-shot 与 5-shot 结果。相同训练量（3 epoch）下，Markov-Engram 在 18 组对比中的 13 组 MAL 高于 baseline，其余 5 组差值在 ±0.5% 以内（含 1 组持平）：GSM8K 的 0-shot 与 5-shot 均基本持平（-0.5%–+0.2%），HumanEval 高 0.7%–1.1%，MT-Bench 高 0.5%–1.4%（T = 1 greedy 略低 0.2%），MATH-500 高 0.2%–0.9%，AIME 高 0.2%–3.4%。
 
-各基准上 T = 0 的 MAL 均最高，随 temperature 升高而下降，输出长度也随之变短。T = 1 时 probabilistic draft 一致高于 greedy draft，两者差距随任务变长而扩大：GSM8K 0-shot（MOT 约 250）上 probabilistic 高 5.5%，GSM8K 5-shot（MOT 约 145）上 greedy 反而略高 1.0%，HumanEval（MOT 约 350）高 0.8%，MT-Bench（MOT 约 500）高 6.5%，MATH-500（MOT 约 870）高 12.7%，AIME（MOT 约 2500–2850）高 19.5%，且差距主要来自 pos-1（如 AIME 86.1% vs. 75.6%）。长输出任务上 target 分布更平坦，greedy draft 的概率质量更集中，拒绝采样损失更大；n-gram 记忆对短输出的 GSM8K 帮助有限（0-shot 与 5-shot 下相对 DSpark 的 MAL 变化均在 ±0.5% 以内），与 4.2 节 GSM8K 5-shot 接受率整体偏低的现象一致。
+T = 1 时，probabilistic draft 相对 greedy 的 MAL 在 GSM8K 0-shot、HumanEval、MT-Bench、MATH-500、AIME 上分别提高 5.5%、0.8%、6.5%、12.7%、19.5%，GSM8K 5-shot 则下降 1.0%。AIME 的差距主要来自首位置接受率（86.1% vs. 75.6%）。这些结果说明采样方式对 MAL 的影响随任务变化。
 
 ### 4.6 MAL vs. Markov Engram (1/10 Train Set) {#mal-vs-engram-subset}
 
-使用 1/10 训练集训练 Markov-Engram，checkpoint 为 step 2659。DSpark 对照结果同样来自 step 2659，分别标为 DSpark (AdamW) 和 DSpark (Muon)，表示使用 AdamW 和 Muon 的两组实验。比较三组 2-gram / 3-gram 词表大小，分别为 0.131M / 0.262M、1.31M / 2.62M 和 2.62M / 5.24M。表中分别简写为 0.13M、1.3M 和 2.6M，对应上述三组 2-gram / 3-gram 词表大小。原 0.131M / 0.262M 配置各有 8 个哈希头、每头 16 维。GSM8K 使用 0-shot；所有结果均为 top-p = 1、top-k = -1。表中 pos-1 至 pos-7 为连续接受率，MIT、MOT 分别为平均输入、输出 token 数。
+使用 1/10 训练集，DSpark 与 Markov-Engram 均评测 step 2659。三组 Engram 的每头 2-gram / 3-gram 桶数分别为 0.131M / 0.262M、1.31M / 2.62M 和 2.62M / 5.24M，表中按 2-gram 容量简称 0.13M、1.3M、2.6M。每阶 8 个哈希头，每头 16 维。GSM8K 使用 0-shot；所有结果均为 top-p = 1、top-k = -1。
 
 
 “1.3M (Engram-only)” 配置从 DSpark (AdamW) step 2659 初始化，冻结 backbone 和 Markov，仅训练 1.3M Engram；以下使用该实验的 step 2659 checkpoint。
 
-“1.3M (Muon + AdamW)” 配置中，DSpark 部分使用 Muon，Engram 使用 AdamW，以下结果来自 step 2659 checkpoint。
+“1.3M (Muon + AdamW)” 在 DSpark 部分使用 Muon，Engram 部分使用 AdamW。
 
 <p class="dspark-subheading" id="engram-subset-overall">Overall</p>
 
@@ -2085,23 +2147,23 @@ GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 
 
 ### 4.7 MAL vs. Rollout (1/10 Train Set, 10 Rollouts) {#mal-vs-rollout-subset}
 
-选取 Open PerfectBlend 的 1/10 prompt，以 Qwen3-4B 在 temperature = 1 下为每条 prompt 采样 10 条回答轨迹，组成训练集，每条轨迹训练一遍。比较 DSpark (AdamW)、DSpark (Muon)、DSpark (Muon, lk loss)、DSpark (Muon, no pos-0 bias)，以及 0.65M 与 1.3M (Muon + AdamW)。两组 Engram 均在 baseline 部分使用 Muon、Engram 部分使用 AdamW；0.65M 将 1.3M 配置的两阶表容量各缩小一半。新增 Vector gate, Engram-only：使用相同的 1.3M 表配置，加入向量 gate，冻结 baseline 参数，仅训练 Engram，学习率为 `3e-3`。除单独标注的 step 1596 外，各组评测 checkpoint 均为 step 2659。表中 T 表示评测时 target 的采样温度，Draft 采样表示 draft 的采样方式。GSM8K 使用 0-shot，所有评测均为 top-p = 1、top-k = -1。
+使用 Open PerfectBlend 的 1/10 prompt，每条 prompt 由 Qwen3-4B 以 T = 1 生成 10 条回答，每条轨迹训练一遍。除单独标注的 step 1596 外，均评测 step 2659。GSM8K 使用 0-shot；评测均为 top-p = 1、top-k = -1，T 表示 target 温度。
 
-Vector gate, Engram-only 同时记录 step 1596 与 step 2659。训练指标先升后降，step 1596 接近训练曲线最优点。两个 checkpoint 均覆盖以下五个测试集，未包含 Open PerfectBlend (regen)。
+Engram 的 baseline 部分使用 Muon，记忆模块使用 AdamW。0.65M 将 1.3M 的两阶表容量各缩小一半。Value Gate 使用 1.3M 表：联合训练学习率为 `6e-4`；Engram-only 冻结 baseline，学习率为 `3e-3`。后者额外评测接近训练指标峰值的 step 1596，两个 checkpoint 均未评测 Open PerfectBlend (regen)。
 
-1.3M (Vector gate)：在 1.3M (Muon + AdamW) 配置上加入向量 gate 联合训练，区别于 Engram-only 的冻结 backbone，学习率为 `6e-4`。
+DSpark (Muon, lk loss)：将 Muon baseline 的训练目标改为 lk loss。
 
-DSpark (Muon, lk loss)：baseline 在 Muon 优化器上改用 lk loss 训练的变体，其余设置不变。
+DSpark (Muon, no pos-0 bias)：移除首位置的 Markov 修正，直接使用 backbone logits。
 
-DSpark (Muon, no pos-0 bias)：baseline 在 Muon 优化器上移除 pos-0 的 Markov bias 修正、pos-0 直接采用 logits 的变体，其余设置不变。
+CSTM-only：使用 1.3M 表，仅训练 CSTM 头，其余参数冻结，学习率为 `3e-3`。
 
-CSTM-only：使用相同的 1.3M 表配置，将 Markov head 换为 CSTM 结构并仅训练该头（`dspark_train_cstm_only`），冻结其余参数，学习率为 `3e-3`。
+1.3M (mixed head)：在 1.3M (Muon + AdamW) 配置上采用 mixed head 的联合训练变体（step 2659），覆盖五个基准与 MT-Bench-Zh。
 
 DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 训练设置；未评测 Open PerfectBlend (regen)。
 
 ![DFlash、DSpark 与 Engram 在五个数据集上的绝对 MAL（堆叠增量，T = 0 Greedy 与 T = 1 Probabilistic）](../../assets/images/qwen3-4b-dspark-ablation/rollout-mal-stacked-absolute.svg){ width="100%" }
 
-图中以 DFlash (Muon) 为基线，依次堆叠 DSpark (Muon) 与 Engram（Vector gate, Engram-only, step 2659）的 MAL 增量，并标注各层累加后的绝对 MAL；上、下两个面板分别为 T = 0 Greedy 与 T = 1 Probabilistic。
+图中以 DFlash 为起点，堆叠 DSpark 和 Engram 的 MAL 增量，标注累加后的 MAL。Engram 使用 Value Gate、Engram-only 的 step 2659 权重。
 
 <p class="dspark-subheading" id="rollout-subset-overall">Overall</p>
 
@@ -2123,9 +2185,9 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="88.21% 84.92% 84.84% 85.90% 86.08% 85.86% 83.82%"} | 0.0 | 1.0 | -1 | greedy | **5.03** | 88.21% | 74.91% | 63.55% | 54.59% | 46.99% | 40.35% | 33.82% |
 | 0.65M (Muon + AdamW) {: data-conditional="88.33% 87.11% 87.23% 87.99% 87.63% 88.04% 86.90%"} | 0.0 | 1.0 | -1 | greedy | **5.28** | 88.33% | 76.94% | 67.12% | 59.06% | 51.75% | 45.56% | 39.59% |
 | 1.3M (Muon + AdamW) {: data-conditional="88.29% 87.03% 87.26% 88.07% 87.84% 87.95% 86.95%"} | 0.0 | 1.0 | -1 | greedy | **5.28** | 88.29% | 76.85% | 67.06% | 59.06% | 51.88% | 45.63% | 39.67% |
-| 1.3M (Vector gate) {: data-conditional="88.29% 86.95% 87.39% 88.19% 87.73% 88.08% 87.15%"} | 0.0 | 1.0 | -1 | greedy | **5.29** | 88.29% | 76.77% | 67.08% | 59.16% | 51.90% | 45.71% | 39.84% |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="88.27% 87.20% 87.45% 88.19% 88.14% 88.29% 87.16%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.31**</u> | 88.27% | 76.97% | 67.31% | 59.36% | 52.32% | 46.19% | 40.26% |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="88.29% 87.18% 87.53% 88.15% 88.21% 88.24% 87.27%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.31**</u> | 88.29% | 76.98% | 67.38% | 59.39% | 52.39% | 46.23% | 40.34% |
+| 1.3M (Value Gate) {: data-conditional="88.29% 86.95% 87.39% 88.19% 87.73% 88.08% 87.15%"} | 0.0 | 1.0 | -1 | greedy | **5.29** | 88.29% | 76.77% | 67.08% | 59.16% | 51.90% | 45.71% | 39.84% |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="88.27% 87.20% 87.45% 88.19% 88.14% 88.29% 87.16%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.31**</u> | 88.27% | 76.97% | 67.31% | 59.36% | 52.32% | 46.19% | 40.26% |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="88.29% 87.18% 87.53% 88.15% 88.21% 88.24% 87.27%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.31**</u> | 88.29% | 76.98% | 67.38% | 59.39% | 52.39% | 46.23% | 40.34% |
 
 </div>
 
@@ -2150,9 +2212,9 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="80.64% 79.32% 80.82% 82.64% 83.59% 83.17% 81.73%"} | 1.0 | 1.0 | -1 | greedy | **4.29** | 80.64% | 63.96% | 51.69% | 42.72% | 35.71% | 29.70% | 24.27% |
 | 0.65M (Muon + AdamW) {: data-conditional="80.69% 81.52% 83.01% 84.89% 85.04% 85.57% 84.71%"} | 1.0 | 1.0 | -1 | greedy | **4.49** | 80.69% | 65.78% | 54.60% | 46.36% | 39.42% | 33.73% | 28.57% |
 | 1.3M (Muon + AdamW) {: data-conditional="80.80% 81.49% 83.13% 84.53% 85.11% 85.13% 84.73%"} | 1.0 | 1.0 | -1 | greedy | **4.49** | 80.80% | 65.85% | 54.74% | 46.27% | 39.38% | 33.53% | 28.41% |
-| 1.3M (Vector gate) {: data-conditional="80.92% 81.68% 83.30% 85.20% 85.23% 85.50% 84.90%"} | 1.0 | 1.0 | -1 | greedy | **4.52** | 80.92% | 66.10% | 55.07% | 46.91% | 39.99% | 34.19% | 29.03% |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="80.83% 82.07% 83.64% 85.05% 85.39% 85.80% 85.00%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.54**</u> | 80.83% | 66.33% | 55.48% | 47.19% | 40.29% | 34.57% | 29.38% |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="80.77% 81.83% 83.52% 85.14% 85.59% 85.84% 85.14%"} | 1.0 | 1.0 | -1 | greedy | **4.53** | 80.77% | 66.09% | 55.20% | 46.99% | 40.22% | 34.53% | 29.39% |
+| 1.3M (Value Gate) {: data-conditional="80.92% 81.68% 83.30% 85.20% 85.23% 85.50% 84.90%"} | 1.0 | 1.0 | -1 | greedy | **4.52** | 80.92% | 66.10% | 55.07% | 46.91% | 39.99% | 34.19% | 29.03% |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="80.83% 82.07% 83.64% 85.05% 85.39% 85.80% 85.00%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.54**</u> | 80.83% | 66.33% | 55.48% | 47.19% | 40.29% | 34.57% | 29.38% |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="80.77% 81.83% 83.52% 85.14% 85.59% 85.84% 85.14%"} | 1.0 | 1.0 | -1 | greedy | **4.53** | 80.77% | 66.09% | 55.20% | 46.99% | 40.22% | 34.53% | 29.39% |
 
 </div>
 
@@ -2172,9 +2234,9 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="85.77% 79.36% 79.65% 80.94% 82.25% 81.68% 80.39%"} | 1.0 | 1.0 | -1 | probabilistic | **4.41** | 85.77% | 68.06% | 54.21% | 43.88% | 36.09% | 29.48% | 23.70% |
 | 0.65M (Muon + AdamW) {: data-conditional="85.67% 83.99% 83.99% 84.74% 84.42% 84.37% 83.68%"} | 1.0 | 1.0 | -1 | probabilistic | **4.79** | 85.67% | 71.95% | 60.43% | 51.21% | 43.23% | 36.48% | 30.52% |
 | 1.3M (Muon + AdamW) {: data-conditional="85.95% 84.07% 84.12% 84.69% 84.59% 84.44% 83.87%"} | 1.0 | 1.0 | -1 | probabilistic | **4.82** | 85.95% | 72.26% | 60.79% | 51.48% | 43.55% | 36.77% | 30.84% |
-| 1.3M (Vector gate) {: data-conditional="85.78% 84.06% 84.17% 84.84% 84.93% 84.61% 84.51%"} | 1.0 | 1.0 | -1 | probabilistic | **4.82** | 85.78% | 72.10% | 60.69% | 51.49% | 43.73% | 37.00% | 31.27% |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="85.76% 84.51% 84.86% 84.80% 84.83% 84.81% 83.85%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.85**</u> | 85.76% | 72.47% | 61.50% | 52.15% | 44.24% | 37.52% | 31.46% |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="85.92% 84.62% 84.42% 84.87% 85.02% 84.78% 83.97%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.85**</u> | 85.92% | 72.70% | 61.37% | 52.08% | 44.28% | 37.54% | 31.52% |
+| 1.3M (Value Gate) {: data-conditional="85.78% 84.06% 84.17% 84.84% 84.93% 84.61% 84.51%"} | 1.0 | 1.0 | -1 | probabilistic | **4.82** | 85.78% | 72.10% | 60.69% | 51.49% | 43.73% | 37.00% | 31.27% |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="85.76% 84.51% 84.86% 84.80% 84.83% 84.81% 83.85%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.85**</u> | 85.76% | 72.47% | 61.50% | 52.15% | 44.24% | 37.52% | 31.46% |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="85.92% 84.62% 84.42% 84.87% 85.02% 84.78% 83.97%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.85**</u> | 85.92% | 72.70% | 61.37% | 52.08% | 44.28% | 37.54% | 31.52% |
 
 </div>
 
@@ -2201,9 +2263,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="92.90% 90.08% 89.18% 89.02% 88.39% 87.91% 86.78%"} | 0.0 | 1.0 | -1 | greedy | **5.73** | 92.90% | 83.68% | 74.63% | 66.43% | 58.72% | 51.62% | 44.80% | 77.03 | 252.23 |
 | 0.65M (Muon + AdamW) {: data-conditional="92.94% 91.71% 90.89% 90.97% 90.21% 89.82% 89.41%"} | 0.0 | 1.0 | -1 | greedy | **5.98** | 92.94% | 85.24% | 77.47% | 70.48% | 63.58% | 57.11% | 51.06% | 77.03 | 252.23 |
 | 1.3M (Muon + AdamW) {: data-conditional="92.93% 91.63% 90.83% 90.95% 90.07% 89.88% 89.13%"} | 0.0 | 1.0 | -1 | greedy | **5.97** | 92.93% | 85.16% | 77.35% | 70.34% | 63.36% | 56.95% | 50.76% | 77.03 | 252.23 |
-| 1.3M (Vector gate) {: data-conditional="93.03% 91.49% 90.89% 91.04% 90.07% 90.03% 89.32%"} | 0.0 | 1.0 | -1 | greedy | **5.98** | 93.03% | 85.12% | 77.37% | 70.43% | 63.44% | 57.11% | 51.02% | 77.03 | 252.23 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="92.93% 91.95% 91.05% 91.49% 90.53% 90.28% 89.66%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.02**</u> | 92.93% | 85.45% | 77.80% | 71.18% | 64.44% | 58.17% | 52.16% | 77.03 | 252.23 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="92.92% 91.81% 91.08% 91.52% 90.54% 90.20% 89.67%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.02**</u> | 92.92% | 85.31% | 77.70% | 71.11% | 64.38% | 58.07% | 52.07% | 77.03 | 252.23 |
+| 1.3M (Value Gate) {: data-conditional="93.03% 91.49% 90.89% 91.04% 90.07% 90.03% 89.32%"} | 0.0 | 1.0 | -1 | greedy | **5.98** | 93.03% | 85.12% | 77.37% | 70.43% | 63.44% | 57.11% | 51.02% | 77.03 | 252.23 |
+| 1.3M (mixed head) {: data-conditional="93.11% 91.56% 90.90% 91.15% 90.35% 89.78% 89.85%"} | 0.0 | 1.0 | -1 | greedy | **5.99** | 93.11% | 85.25% | 77.49% | 70.64% | 63.82% | 57.30% | 51.48% | 77.03 | 252.23 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="92.93% 91.95% 91.05% 91.49% 90.53% 90.28% 89.66%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.02**</u> | 92.93% | 85.45% | 77.80% | 71.18% | 64.44% | 58.17% | 52.16% | 77.03 | 252.23 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="92.92% 91.81% 91.08% 91.52% 90.54% 90.20% 89.67%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.02**</u> | 92.92% | 85.31% | 77.70% | 71.11% | 64.38% | 58.07% | 52.07% | 77.03 | 252.23 |
 | 1.3M (CSTM-only) {: data-conditional="92.88% 91.75% 90.99% 91.27% 90.01% 90.01% 89.36%"} | 0.0 | 1.0 | -1 | greedy | **5.99** | 92.88% | 85.22% | 77.53% | 70.77% | 63.70% | 57.34% | 51.24% | 77.03 | 252.23 |
 
 </div>
@@ -2229,9 +2292,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="89.70% 87.37% 87.03% 87.84% 87.37% 86.93% 86.43%"} | 1.0 | 1.0 | -1 | greedy | **5.33** | 89.70% | 78.37% | 68.21% | 59.91% | 52.34% | 45.51% | 39.33% | 77.03 | 245.72 |
 | 0.65M (Muon + AdamW) {: data-conditional="89.43% 88.83% 88.65% 89.37% 89.10% 88.71% 88.35%"} | 1.0 | 1.0 | -1 | greedy | **5.52** | 89.43% | 79.44% | 70.42% | 62.94% | 56.08% | 49.74% | 43.95% | 77.03 | 246.91 |
 | 1.3M (Muon + AdamW) {: data-conditional="89.68% 88.91% 88.79% 89.46% 88.84% 88.78% 88.62%"} | 1.0 | 1.0 | -1 | greedy | **5.54** | 89.68% | 79.74% | 70.80% | 63.34% | 56.27% | 49.95% | 44.27% | 77.03 | 246.61 |
-| 1.3M (Vector gate) {: data-conditional="89.19% 88.68% 88.57% 89.43% 88.93% 88.91% 88.42%"} | 1.0 | 1.0 | -1 | greedy | **5.50** | 89.19% | 79.10% | 70.05% | 62.65% | 55.71% | 49.54% | 43.80% | 77.03 | 249.33 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="89.48% 89.07% 89.10% 89.89% 89.36% 88.96% 88.68%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.57**</u> | 89.48% | 79.70% | 71.02% | 63.84% | 57.05% | 50.75% | 45.01% | 77.03 | 250.01 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="89.49% 89.21% 88.91% 89.89% 89.43% 88.85% 88.79%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.57**</u> | 89.49% | 79.83% | 70.98% | 63.81% | 57.06% | 50.70% | 45.02% | 77.03 | 249.44 |
+| 1.3M (Value Gate) {: data-conditional="89.19% 88.68% 88.57% 89.43% 88.93% 88.91% 88.42%"} | 1.0 | 1.0 | -1 | greedy | **5.50** | 89.19% | 79.10% | 70.05% | 62.65% | 55.71% | 49.54% | 43.80% | 77.03 | 249.33 |
+| 1.3M (mixed head) {: data-conditional="89.21% 88.65% 88.77% 89.16% 89.00% 88.68% 88.66%"} | 1.0 | 1.0 | -1 | greedy | **5.50** | 89.21% | 79.08% | 70.20% | 62.60% | 55.71% | 49.40% | 43.80% | 77.03 | 248.25 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="89.48% 89.07% 89.10% 89.89% 89.36% 88.96% 88.68%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.57**</u> | 89.48% | 79.70% | 71.02% | 63.84% | 57.05% | 50.75% | 45.01% | 77.03 | 250.01 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="89.49% 89.21% 88.91% 89.89% 89.43% 88.85% 88.79%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.57**</u> | 89.49% | 79.83% | 70.98% | 63.81% | 57.06% | 50.70% | 45.02% | 77.03 | 249.44 |
 | 1.3M (CSTM-only) {: data-conditional="89.50% 89.34% 88.92% 89.68% 89.33% 88.71% 88.61%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.57**</u> | 89.50% | 79.96% | 71.10% | 63.77% | 56.96% | 50.53% | 44.77% | 77.03 | 248.39 |
 
 </div>
@@ -2252,9 +2316,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="92.16% 87.11% 86.27% 86.32% 86.53% 86.12% 84.95%"} | 1.0 | 1.0 | -1 | probabilistic | **5.36** | 92.16% | 80.28% | 69.26% | 59.78% | 51.73% | 44.54% | 37.84% | 77.03 | 248.64 |
 | 0.65M (Muon + AdamW) {: data-conditional="92.27% 90.34% 89.51% 89.40% 88.91% 88.62% 88.10%"} | 1.0 | 1.0 | -1 | probabilistic | **5.75** | 92.27% | 83.36% | 74.62% | 66.71% | 59.31% | 52.56% | 46.30% | 77.03 | 251.48 |
 | 1.3M (Muon + AdamW) {: data-conditional="92.24% 90.45% 89.48% 89.83% 89.17% 88.26% 87.74%"} | 1.0 | 1.0 | -1 | probabilistic | **5.76** | 92.24% | 83.44% | 74.66% | 67.07% | 59.81% | 52.79% | 46.32% | 77.03 | 249.13 |
-| 1.3M (Vector gate) {: data-conditional="92.38% 90.58% 89.53% 89.90% 89.17% 88.83% 88.36%"} | 1.0 | 1.0 | -1 | probabilistic | **5.79** | 92.38% | 83.68% | 74.92% | 67.35% | 60.06% | 53.35% | 47.14% | 77.03 | 248.51 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="92.06% 90.59% 90.26% 89.91% 89.21% 88.83% 88.39%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.80**</u> | 92.06% | 83.39% | 75.27% | 67.68% | 60.38% | 53.64% | 47.41% | 77.03 | 248.88 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="92.15% 90.49% 90.04% 90.03% 89.19% 88.72% 88.01%"} | 1.0 | 1.0 | -1 | probabilistic | **5.79** | 92.15% | 83.39% | 75.08% | 67.60% | 60.29% | 53.49% | 47.08% | 77.03 | 251.02 |
+| 1.3M (Value Gate) {: data-conditional="92.38% 90.58% 89.53% 89.90% 89.17% 88.83% 88.36%"} | 1.0 | 1.0 | -1 | probabilistic | **5.79** | 92.38% | 83.68% | 74.92% | 67.35% | 60.06% | 53.35% | 47.14% | 77.03 | 248.51 |
+| 1.3M (mixed head) {: data-conditional="92.23% 90.36% 89.60% 89.79% 88.85% 88.62% 88.35%"} | 1.0 | 1.0 | -1 | probabilistic | **5.76** | 92.23% | 83.33% | 74.67% | 67.04% | 59.56% | 52.79% | 46.63% | 77.03 | 249.93 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="92.06% 90.59% 90.26% 89.91% 89.21% 88.83% 88.39%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.80**</u> | 92.06% | 83.39% | 75.27% | 67.68% | 60.38% | 53.64% | 47.41% | 77.03 | 248.88 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="92.15% 90.49% 90.04% 90.03% 89.19% 88.72% 88.01%"} | 1.0 | 1.0 | -1 | probabilistic | **5.79** | 92.15% | 83.39% | 75.08% | 67.60% | 60.29% | 53.49% | 47.08% | 77.03 | 251.02 |
 | 1.3M (CSTM-only) {: data-conditional="92.04% 90.61% 89.84% 89.72% 88.80% 88.52% 87.98%"} | 1.0 | 1.0 | -1 | probabilistic | **5.77** | 92.04% | 83.40% | 74.92% | 67.22% | 59.69% | 52.84% | 46.49% | 77.03 | 249.73 |
 
 </div>
@@ -2326,9 +2391,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="89.12% 86.20% 84.41% 85.40% 84.12% 82.22% 78.33%"} | 0.0 | 1.0 | -1 | greedy | **5.01** | 89.12% | 76.82% | 64.85% | 55.38% | 46.58% | 38.30% | 30.00% | 167.22 | 355.60 |
 | 0.65M (Muon + AdamW) {: data-conditional="89.33% 87.47% 86.69% 86.95% 84.08% 85.98% 83.32%"} | 0.0 | 1.0 | -1 | greedy | **5.22** | 89.33% | 78.14% | 67.74% | 58.90% | 49.52% | 42.58% | 35.47% | 167.22 | 355.60 |
 | 1.3M (Muon + AdamW) {: data-conditional="89.70% 87.47% 86.63% 86.87% 85.17% 85.98% 83.62%"} | 0.0 | 1.0 | -1 | greedy | **5.25** | 89.70% | 78.46% | 67.97% | 59.05% | 50.29% | 43.24% | 36.16% | 167.22 | 355.60 |
-| 1.3M (Vector gate) {: data-conditional="89.45% 87.36% 86.87% 86.85% 84.39% 85.56% 83.50%"} | 0.0 | 1.0 | -1 | greedy | **5.22** | 89.45% | 78.15% | 67.89% | 58.96% | 49.76% | 42.58% | 35.55% | 167.22 | 355.60 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="89.59% 87.41% 87.67% 87.25% 86.51% 86.42% 83.97%"} | 0.0 | 1.0 | -1 | greedy | **5.31** | 89.59% | 78.31% | 68.65% | 59.90% | 51.82% | 44.78% | 37.60% | 167.22 | 355.60 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="89.61% 87.60% 87.78% 87.26% 86.38% 86.42% 84.27%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.32**</u> | 89.61% | 78.50% | 68.91% | 60.13% | 51.94% | 44.89% | 37.83% | 167.22 | 355.60 |
+| 1.3M (Value Gate) {: data-conditional="89.45% 87.36% 86.87% 86.85% 84.39% 85.56% 83.50%"} | 0.0 | 1.0 | -1 | greedy | **5.22** | 89.45% | 78.15% | 67.89% | 58.96% | 49.76% | 42.58% | 35.55% | 167.22 | 355.60 |
+| 1.3M (mixed head) {: data-conditional="89.77% 87.60% 87.17% 86.61% 85.16% 85.67% 82.98%"} | 0.0 | 1.0 | -1 | greedy | **5.26** | 89.77% | 78.64% | 68.55% | 59.37% | 50.55% | 43.31% | 35.93% | 167.22 | 355.60 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="89.59% 87.41% 87.67% 87.25% 86.51% 86.42% 83.97%"} | 0.0 | 1.0 | -1 | greedy | **5.31** | 89.59% | 78.31% | 68.65% | 59.90% | 51.82% | 44.78% | 37.60% | 167.22 | 355.60 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="89.61% 87.60% 87.78% 87.26% 86.38% 86.42% 84.27%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.32**</u> | 89.61% | 78.50% | 68.91% | 60.13% | 51.94% | 44.89% | 37.83% | 167.22 | 355.60 |
 | 1.3M (CSTM-only) {: data-conditional="89.30% 87.56% 87.97% 87.00% 86.35% 85.89% 84.38%"} | 0.0 | 1.0 | -1 | greedy | **5.30** | 89.30% | 78.19% | 68.79% | 59.85% | 51.68% | 44.38% | 37.45% | 167.22 | 355.60 |
 
 </div>
@@ -2354,9 +2420,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="87.87% 84.93% 83.59% 83.89% 83.71% 82.87% 78.47%"} | 1.0 | 1.0 | -1 | greedy | **4.86** | 87.87% | 74.63% | 62.38% | 52.33% | 43.81% | 36.30% | 28.49% | 167.22 | 353.96 |
 | 0.65M (Muon + AdamW) {: data-conditional="88.02% 86.59% 85.85% 86.49% 84.96% 85.92% 84.17%"} | 1.0 | 1.0 | -1 | greedy | **5.10** | 88.02% | 76.22% | 65.43% | 56.59% | 48.08% | 41.31% | 34.77% | 167.22 | 349.44 |
 | 1.3M (Muon + AdamW) {: data-conditional="88.77% 86.66% 86.79% 86.47% 86.22% 84.76% 84.08%"} | 1.0 | 1.0 | -1 | greedy | **5.18** | 88.77% | 76.93% | 66.76% | 57.73% | 49.77% | 42.19% | 35.47% | 167.22 | 347.91 |
-| 1.3M (Vector gate) {: data-conditional="87.65% 86.46% 86.43% 87.22% 85.40% 84.89% 83.85%"} | 1.0 | 1.0 | -1 | greedy | **5.11** | 87.65% | 75.79% | 65.50% | 57.14% | 48.79% | 41.42% | 34.73% | 167.22 | 343.95 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="87.57% 87.18% 87.11% 87.18% 85.85% 86.70% 84.05%"} | 1.0 | 1.0 | -1 | greedy | **5.18** | 87.57% | 76.35% | 66.51% | 57.98% | 49.78% | 43.16% | 36.27% | 167.22 | 350.41 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="87.79% 86.90% 86.86% 87.26% 86.07% 86.49% 84.25%"} | 1.0 | 1.0 | -1 | greedy | **5.17** | 87.79% | 76.30% | 66.27% | 57.82% | 49.77% | 43.04% | 36.26% | 167.22 | 348.05 |
+| 1.3M (Value Gate) {: data-conditional="87.65% 86.46% 86.43% 87.22% 85.40% 84.89% 83.85%"} | 1.0 | 1.0 | -1 | greedy | **5.11** | 87.65% | 75.79% | 65.50% | 57.14% | 48.79% | 41.42% | 34.73% | 167.22 | 343.95 |
+| 1.3M (mixed head) {: data-conditional="88.00% 86.54% 85.31% 86.14% 85.21% 85.85% 83.37%"} | 1.0 | 1.0 | -1 | greedy | **5.08** | 88.00% | 76.15% | 64.96% | 55.96% | 47.68% | 40.94% | 34.13% | 167.22 | 351.23 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="87.57% 87.18% 87.11% 87.18% 85.85% 86.70% 84.05%"} | 1.0 | 1.0 | -1 | greedy | **5.18** | 87.57% | 76.35% | 66.51% | 57.98% | 49.78% | 43.16% | 36.27% | 167.22 | 350.41 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="87.79% 86.90% 86.86% 87.26% 86.07% 86.49% 84.25%"} | 1.0 | 1.0 | -1 | greedy | **5.17** | 87.79% | 76.30% | 66.27% | 57.82% | 49.77% | 43.04% | 36.26% | 167.22 | 348.05 |
 | 1.3M (CSTM-only) {: data-conditional="87.73% 87.58% 87.47% 86.63% 86.44% 86.59% 83.55%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.20**</u> | 87.73% | 76.84% | 67.21% | 58.22% | 50.33% | 43.58% | 36.41% | 167.22 | 347.55 |
 
 </div>
@@ -2377,9 +2444,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="89.26% 85.05% 83.01% 82.41% 82.35% 80.16% 77.13%"} | 1.0 | 1.0 | -1 | probabilistic | **4.84** | 89.26% | 75.92% | 63.02% | 51.93% | 42.77% | 34.28% | 26.44% | 167.22 | 342.77 |
 | 0.65M (Muon + AdamW) {: data-conditional="89.28% 86.85% 85.96% 85.75% 83.63% 83.62% 82.31%"} | 1.0 | 1.0 | -1 | probabilistic | **5.11** | 89.28% | 77.54% | 66.65% | 57.15% | 47.80% | 39.97% | 32.90% | 167.22 | 344.79 |
 | 1.3M (Muon + AdamW) {: data-conditional="89.20% 86.77% 85.83% 85.73% 84.62% 84.66% 82.37%"} | 1.0 | 1.0 | -1 | probabilistic | **5.13** | 89.20% | 77.40% | 66.43% | 56.95% | 48.19% | 40.80% | 33.61% | 167.22 | 351.68 |
-| 1.3M (Vector gate) {: data-conditional="89.06% 87.03% 86.46% 85.32% 84.19% 83.34% 82.75%"} | 1.0 | 1.0 | -1 | probabilistic | **5.12** | 89.06% | 77.51% | 67.02% | 57.18% | 48.14% | 40.12% | 33.20% | 167.22 | 345.90 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="89.20% 87.77% 87.58% 86.14% 84.97% 84.28% 81.93%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.22**</u> | 89.20% | 78.30% | 68.57% | 59.07% | 50.19% | 42.30% | 34.65% | 167.22 | 344.66 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="88.75% 87.65% 87.06% 86.27% 85.53% 84.70% 82.35%"} | 1.0 | 1.0 | -1 | probabilistic | **5.20** | 88.75% | 77.79% | 67.72% | 58.42% | 49.97% | 42.32% | 34.85% | 167.22 | 340.36 |
+| 1.3M (Value Gate) {: data-conditional="89.06% 87.03% 86.46% 85.32% 84.19% 83.34% 82.75%"} | 1.0 | 1.0 | -1 | probabilistic | **5.12** | 89.06% | 77.51% | 67.02% | 57.18% | 48.14% | 40.12% | 33.20% | 167.22 | 345.90 |
+| 1.3M (mixed head) {: data-conditional="89.30% 87.21% 85.45% 84.87% 84.33% 84.01% 82.79%"} | 1.0 | 1.0 | -1 | probabilistic | **5.11** | 89.30% | 77.88% | 66.55% | 56.48% | 47.63% | 40.01% | 33.13% | 167.22 | 345.40 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="89.20% 87.77% 87.58% 86.14% 84.97% 84.28% 81.93%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.22**</u> | 89.20% | 78.30% | 68.57% | 59.07% | 50.19% | 42.30% | 34.65% | 167.22 | 344.66 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="88.75% 87.65% 87.06% 86.27% 85.53% 84.70% 82.35%"} | 1.0 | 1.0 | -1 | probabilistic | **5.20** | 88.75% | 77.79% | 67.72% | 58.42% | 49.97% | 42.32% | 34.85% | 167.22 | 340.36 |
 | 1.3M (CSTM-only) {: data-conditional="88.82% 87.35% 86.81% 85.04% 84.80% 85.29% 82.47%"} | 1.0 | 1.0 | -1 | probabilistic | **5.15** | 88.82% | 77.58% | 67.35% | 57.27% | 48.57% | 41.42% | 34.16% | 167.22 | 355.29 |
 
 </div>
@@ -2407,9 +2475,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="75.01% 67.47% 67.29% 69.55% 72.17% 72.39% 72.28%"} | 0.0 | 1.0 | -1 | greedy | **3.22** | 75.01% | 50.60% | 34.05% | 23.68% | 17.09% | 12.37% | 8.94% | 330.07 | 496.62 |
 | 0.65M (Muon + AdamW) {: data-conditional="74.71% 71.75% 70.94% 73.44% 74.43% 75.74% 75.98%"} | 0.0 | 1.0 | -1 | greedy | **3.43** | 74.71% | 53.61% | 38.03% | 27.93% | 20.79% | 15.74% | 11.96% | 330.07 | 496.62 |
 | 1.3M (Muon + AdamW) {: data-conditional="74.46% 71.48% 71.75% 73.41% 74.19% 75.67% 76.05%"} | 0.0 | 1.0 | -1 | greedy | **3.42** | 74.46% | 53.22% | 38.19% | 28.04% | 20.80% | 15.74% | 11.97% | 330.07 | 496.62 |
-| 1.3M (Vector gate) {: data-conditional="74.53% 71.15% 71.50% 74.53% 75.00% 75.82% 76.11%"} | 0.0 | 1.0 | -1 | greedy | **3.43** | 74.53% | 53.03% | 37.91% | 28.26% | 21.19% | 16.07% | 12.23% | 330.07 | 496.62 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="74.63% 71.46% 71.75% 73.74% 74.80% 76.58% 77.09%"} | 0.0 | 1.0 | -1 | greedy | **3.44** | 74.63% | 53.33% | 38.27% | 28.22% | 21.11% | 16.16% | 12.46% | 330.07 | 496.62 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="74.60% 71.50% 72.06% 73.78% 74.90% 76.39% 76.86%"} | 0.0 | 1.0 | -1 | greedy | <u>**3.45**</u> | 74.60% | 53.34% | 38.44% | 28.36% | 21.24% | 16.23% | 12.47% | 330.07 | 496.62 |
+| 1.3M (Value Gate) {: data-conditional="74.53% 71.15% 71.50% 74.53% 75.00% 75.82% 76.11%"} | 0.0 | 1.0 | -1 | greedy | **3.43** | 74.53% | 53.03% | 37.91% | 28.26% | 21.19% | 16.07% | 12.23% | 330.07 | 496.62 |
+| 1.3M (mixed head) {: data-conditional="75.06% 72.02% 71.69% 73.62% 74.89% 74.99% 77.41%"} | 0.0 | 1.0 | -1 | greedy | <u>**3.46**</u> | 75.06% | 54.05% | 38.75% | 28.53% | 21.36% | 16.02% | 12.40% | 330.08 | 496.63 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="74.63% 71.46% 71.75% 73.74% 74.80% 76.58% 77.09%"} | 0.0 | 1.0 | -1 | greedy | **3.44** | 74.63% | 53.33% | 38.27% | 28.22% | 21.11% | 16.16% | 12.46% | 330.07 | 496.62 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="74.60% 71.50% 72.06% 73.78% 74.90% 76.39% 76.86%"} | 0.0 | 1.0 | -1 | greedy | **3.45** | 74.60% | 53.34% | 38.44% | 28.36% | 21.24% | 16.23% | 12.47% | 330.07 | 496.62 |
 | 1.3M (CSTM-only) {: data-conditional="74.48% 71.77% 71.21% 74.14% 74.21% 76.42% 77.53%"} | 0.0 | 1.0 | -1 | greedy | **3.44** | 74.48% | 53.46% | 38.07% | 28.22% | 20.94% | 16.01% | 12.41% | 330.08 | 496.63 |
 
 </div>
@@ -2435,9 +2504,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="69.27% 64.79% 65.45% 67.96% 71.77% 72.56% 71.26%"} | 1.0 | 1.0 | -1 | greedy | **2.96** | 69.27% | 44.89% | 29.38% | 19.96% | 14.33% | 10.40% | 7.41% | 327.19 | 494.58 |
 | 0.65M (Muon + AdamW) {: data-conditional="69.22% 67.19% 68.40% 72.13% 73.06% 75.07% 75.96%"} | 1.0 | 1.0 | -1 | greedy | **3.09** | 69.22% | 46.51% | 31.81% | 22.95% | 16.76% | 12.58% | 9.56% | 321.05 | 478.11 |
 | 1.3M (Muon + AdamW) {: data-conditional="69.05% 68.10% 69.51% 71.56% 72.77% 74.98% 74.65%"} | 1.0 | 1.0 | -1 | greedy | **3.11** | 69.05% | 47.02% | 32.68% | 23.39% | 17.02% | 12.76% | 9.53% | 329.68 | 501.66 |
-| 1.3M (Vector gate) {: data-conditional="69.66% 67.58% 69.01% 71.93% 73.52% 75.37% 75.30%"} | 1.0 | 1.0 | -1 | greedy | **3.12** | 69.66% | 47.08% | 32.49% | 23.37% | 17.18% | 12.95% | 9.75% | 317.59 | 479.32 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="69.63% 68.13% 69.36% 70.87% 72.52% 74.88% 75.01%"} | 1.0 | 1.0 | -1 | greedy | <u>**3.12**</u> | 69.63% | 47.44% | 32.91% | 23.32% | 16.91% | 12.67% | 9.50% | 327.32 | 500.66 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="68.78% 67.29% 68.71% 71.05% 72.68% 74.44% 74.69%"} | 1.0 | 1.0 | -1 | greedy | **3.07** | 68.78% | 46.29% | 31.81% | 22.60% | 16.42% | 12.23% | 9.13% | 331.84 | 504.26 |
+| 1.3M (Value Gate) {: data-conditional="69.66% 67.58% 69.01% 71.93% 73.52% 75.37% 75.30%"} | 1.0 | 1.0 | -1 | greedy | **3.12** | 69.66% | 47.08% | 32.49% | 23.37% | 17.18% | 12.95% | 9.75% | 317.59 | 479.32 |
+| 1.3M (mixed head) {: data-conditional="69.47% 66.87% 68.78% 70.14% 71.40% 74.27% 75.19%"} | 1.0 | 1.0 | -1 | greedy | **3.07** | 69.47% | 46.45% | 31.95% | 22.41% | 16.00% | 11.88% | 8.93% | 319.24 | 490.15 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="69.63% 68.13% 69.36% 70.87% 72.52% 74.88% 75.01%"} | 1.0 | 1.0 | -1 | greedy | <u>**3.12**</u> | 69.63% | 47.44% | 32.91% | 23.32% | 16.91% | 12.67% | 9.50% | 327.32 | 500.66 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="68.78% 67.29% 68.71% 71.05% 72.68% 74.44% 74.69%"} | 1.0 | 1.0 | -1 | greedy | **3.07** | 68.78% | 46.29% | 31.81% | 22.60% | 16.42% | 12.23% | 9.13% | 331.84 | 504.26 |
 | 1.3M (CSTM-only) {: data-conditional="68.86% 67.90% 68.63% 71.98% 72.71% 74.08% 73.52%"} | 1.0 | 1.0 | -1 | greedy | **3.09** | 68.86% | 46.76% | 32.09% | 23.10% | 16.79% | 12.44% | 9.15% | 332.28 | 508.37 |
 
 </div>
@@ -2458,9 +2528,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="72.87% 63.76% 63.55% 66.13% 69.78% 70.28% 70.67%"} | 1.0 | 1.0 | -1 | probabilistic | **2.98** | 72.87% | 46.46% | 29.53% | 19.53% | 13.63% | 9.58% | 6.77% | 318.40 | 488.08 |
 | 0.65M (Muon + AdamW) {: data-conditional="72.10% 69.36% 69.44% 72.05% 72.93% 73.19% 72.86%"} | 1.0 | 1.0 | -1 | probabilistic | **3.23** | 72.10% | 50.01% | 34.72% | 25.02% | 18.25% | 13.35% | 9.73% | 318.98 | 489.89 |
 | 1.3M (Muon + AdamW) {: data-conditional="72.82% 70.07% 70.56% 71.51% 71.36% 73.10% 73.68%"} | 1.0 | 1.0 | -1 | probabilistic | **3.27** | 72.82% | 51.03% | 36.00% | 25.74% | 18.37% | 13.43% | 9.89% | 319.94 | 489.49 |
-| 1.3M (Vector gate) {: data-conditional="72.50% 69.62% 69.28% 71.45% 73.45% 74.53% 75.81%"} | 1.0 | 1.0 | -1 | probabilistic | **3.25** | 72.50% | 50.47% | 34.97% | 24.99% | 18.35% | 13.68% | 10.37% | 321.91 | 492.71 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="72.59% 69.94% 70.88% 70.96% 73.06% 73.88% 74.29%"} | 1.0 | 1.0 | -1 | probabilistic | **3.28** | 72.59% | 50.76% | 35.98% | 25.53% | 18.65% | 13.78% | 10.24% | 328.49 | 509.40 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="72.96% 70.29% 69.84% 70.46% 73.23% 72.83% 74.72%"} | 1.0 | 1.0 | -1 | probabilistic | **3.27** | 72.96% | 51.28% | 35.81% | 25.23% | 18.48% | 13.46% | 10.06% | 327.55 | 486.86 |
+| 1.3M (Value Gate) {: data-conditional="72.50% 69.62% 69.28% 71.45% 73.45% 74.53% 75.81%"} | 1.0 | 1.0 | -1 | probabilistic | **3.25** | 72.50% | 50.47% | 34.97% | 24.99% | 18.35% | 13.68% | 10.37% | 321.91 | 492.71 |
+| 1.3M (mixed head) {: data-conditional="73.32% 69.18% 69.93% 71.87% 72.27% 73.41% 76.32%"} | 1.0 | 1.0 | -1 | probabilistic | **3.27** | 73.32% | 50.72% | 35.47% | 25.49% | 18.42% | 13.52% | 10.32% | 325.01 | 489.06 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="72.59% 69.94% 70.88% 70.96% 73.06% 73.88% 74.29%"} | 1.0 | 1.0 | -1 | probabilistic | **3.28** | 72.59% | 50.76% | 35.98% | 25.53% | 18.65% | 13.78% | 10.24% | 328.49 | 509.40 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="72.96% 70.29% 69.84% 70.46% 73.23% 72.83% 74.72%"} | 1.0 | 1.0 | -1 | probabilistic | **3.27** | 72.96% | 51.28% | 35.81% | 25.23% | 18.48% | 13.46% | 10.06% | 327.55 | 486.86 |
 | 1.3M (CSTM-only) {: data-conditional="73.15% 70.42% 69.79% 71.54% 73.15% 73.68% 75.85%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**3.30**</u> | 73.15% | 51.52% | 35.95% | 25.72% | 18.81% | 13.86% | 10.51% | 333.56 | 507.33 |
 
 </div>
@@ -2470,11 +2541,62 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 
 </details>
 
-**Engram 的逐位置贡献。** 对 1.3M Vector gate、Engram-only 的 step 2659 checkpoint，在 MT-Bench 上以概率采样运行（T = 1，top-p = 1，top-k = −1）。对验证实际到达的每个位置，固定同一前缀，比较开启与关闭 Engram 修正时的期望单步接受概率。图中正、负贡献均按该位置的全部到达次数取平均，两者相加得到净收益。
+**Engram 的逐位置贡献。** 对 1.3M Value Gate、Engram-only 的 step 2659 checkpoint，在 MT-Bench 上以概率采样运行（T = 1，top-p = 1，top-k = −1）。对验证实际到达的每个位置，固定同一前缀，比较开启与关闭 Engram 修正时的期望单步接受概率。图中正、负贡献均按该位置的全部到达次数取平均，两者相加得到净收益。
 
 ![MT-Bench 各 draft 位置的正向贡献、负向损失与净收益](../../assets/images/qwen3-4b-dspark-ablation/mtbench-engram-position-t1.svg){ width="100%" style="max-width: 700px; display: block; margin: 0 auto;" }
 
 首位置的正向贡献为 1.67 个百分点，有害修正抵消了其中的 1.18 个百分点，净增 **0.49 个百分点**。各位置的负向损失都在 1.18～1.32 个百分点之间，后续位置的优势主要来自更大的正向贡献。末位置净增 **3.40 个百分点**，但只有 13.6% 的 block 到达这里（3,279 / 24,048）。按实际到达次数加权，七个位置的期望单步接受概率从 **70.01% 提高到 71.51%**。
+
+<p class="dspark-subheading" id="rollout-subset-mtbench-zh">MT-Bench-Zh</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.3M (mixed head) {: data-conditional="49.79% 54.94% 59.36% 63.99% 67.38% 73.00% 72.74%"} | 0.0 | 1.0 | -1 | greedy | **2.20** | 49.79% | 27.36% | 16.24% | 10.39% | 7.00% | 5.11% | 3.72% | 338.30 | 521.43 |
+
+</div>
+
+<figcaption>MT-Bench-Zh 上的接受率（mixed head，step 2659，T = 0，Greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.3M (mixed head) {: data-conditional="44.21% 51.48% 56.79% 62.31% 68.32% 70.81% 71.44%"} | 1.0 | 1.0 | -1 | greedy | **2.00** | 44.21% | 22.76% | 12.93% | 8.05% | 5.50% | 3.90% | 2.78% | 346.57 | 544.47 |
+
+</div>
+
+<figcaption>MT-Bench-Zh 上的接受率（mixed head，step 2659，T = 1，Greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.3M (mixed head) {: data-conditional="43.05% 48.88% 56.35% 62.90% 67.61% 71.81% 71.41%"} | 1.0 | 1.0 | -1 | probabilistic | **1.95** | 43.05% | 21.04% | 11.86% | 7.46% | 5.04% | 3.62% | 2.59% | 338.65 | 528.23 |
+
+</div>
+
+<figcaption>MT-Bench-Zh 上的接受率（mixed head，step 2659，T = 1，Probabilistic draft）</figcaption>
+</figure>
+
+</details>
 
 <p class="dspark-subheading" id="rollout-subset-math500">MATH-500</p>
 
@@ -2494,9 +2616,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="92.55% 89.11% 88.90% 88.69% 88.63% 88.37% 86.33%"} | 0.0 | 1.0 | -1 | greedy | **5.66** | 92.55% | 82.47% | 73.32% | 65.03% | 57.64% | 50.93% | 43.97% | 98.16 | 920.65 |
 | 0.65M (Muon + AdamW) {: data-conditional="92.73% 91.31% 91.22% 91.19% 90.78% 90.24% 88.91%"} | 0.0 | 1.0 | -1 | greedy | **5.98** | 92.73% | 84.67% | 77.24% | 70.44% | 63.94% | 57.70% | 51.31% | 98.16 | 920.65 |
 | 1.3M (Muon + AdamW) {: data-conditional="92.69% 91.22% 91.11% 91.17% 90.96% 90.30% 89.12%"} | 0.0 | 1.0 | -1 | greedy | **5.97** | 92.69% | 84.55% | 77.03% | 70.23% | 63.88% | 57.69% | 51.41% | 98.16 | 920.65 |
-| 1.3M (Vector gate) {: data-conditional="92.68% 91.43% 91.26% 91.21% 90.93% 90.47% 89.45%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.99**</u> | 92.68% | 84.74% | 77.34% | 70.53% | 64.14% | 58.02% | 51.91% | 98.16 | 920.65 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="92.49% 91.45% 91.05% 91.08% 90.86% 90.26% 89.22%"} | 0.0 | 1.0 | -1 | greedy | **5.97** | 92.49% | 84.57% | 77.00% | 70.13% | 63.72% | 57.51% | 51.32% | 98.16 | 920.65 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="92.54% 91.41% 91.03% 91.14% 90.93% 90.26% 89.35%"} | 0.0 | 1.0 | -1 | greedy | **5.97** | 92.54% | 84.59% | 77.01% | 70.18% | 63.82% | 57.60% | 51.47% | 98.16 | 920.65 |
+| 1.3M (Value Gate) {: data-conditional="92.68% 91.43% 91.26% 91.21% 90.93% 90.47% 89.45%"} | 0.0 | 1.0 | -1 | greedy | **5.99** | 92.68% | 84.74% | 77.34% | 70.53% | 64.14% | 58.02% | 51.91% | 98.16 | 920.65 |
+| 1.3M (mixed head) {: data-conditional="92.87% 91.42% 91.13% 91.23% 90.86% 90.59% 89.36%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.00**</u> | 92.87% | 84.90% | 77.37% | 70.58% | 64.13% | 58.10% | 51.92% | 98.16 | 920.65 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="92.49% 91.45% 91.05% 91.08% 90.86% 90.26% 89.22%"} | 0.0 | 1.0 | -1 | greedy | **5.97** | 92.49% | 84.57% | 77.00% | 70.13% | 63.72% | 57.51% | 51.32% | 98.16 | 920.65 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="92.54% 91.41% 91.03% 91.14% 90.93% 90.26% 89.35%"} | 0.0 | 1.0 | -1 | greedy | **5.97** | 92.54% | 84.59% | 77.01% | 70.18% | 63.82% | 57.60% | 51.47% | 98.16 | 920.65 |
 | 1.3M (CSTM-only) {: data-conditional="92.42% 91.23% 90.87% 90.92% 90.71% 90.14% 88.92%"} | 0.0 | 1.0 | -1 | greedy | **5.94** | 92.42% | 84.31% | 76.62% | 69.66% | 63.19% | 56.96% | 50.64% | 98.16 | 920.65 |
 
 </div>
@@ -2522,9 +2645,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="81.55% 81.35% 83.64% 85.17% 85.65% 85.09% 83.95%"} | 1.0 | 1.0 | -1 | greedy | **4.54** | 81.55% | 66.34% | 55.48% | 47.25% | 40.47% | 34.44% | 28.91% | 98.16 | 919.74 |
 | 0.65M (Muon + AdamW) {: data-conditional="81.65% 83.78% 85.69% 87.08% 87.50% 87.22% 86.60%"} | 1.0 | 1.0 | -1 | greedy | **4.77** | 81.65% | 68.41% | 58.62% | 51.04% | 44.66% | 38.96% | 33.74% | 98.16 | 875.04 |
 | 1.3M (Muon + AdamW) {: data-conditional="81.60% 83.60% 85.78% 86.94% 87.36% 87.30% 86.64%"} | 1.0 | 1.0 | -1 | greedy | **4.76** | 81.60% | 68.21% | 58.52% | 50.87% | 44.44% | 38.80% | 33.62% | 98.16 | 886.37 |
-| 1.3M (Vector gate) {: data-conditional="81.49% 83.68% 85.84% 87.06% 87.58% 87.28% 86.52%"} | 1.0 | 1.0 | -1 | greedy | **4.76** | 81.49% | 68.19% | 58.53% | 50.96% | 44.63% | 38.96% | 33.71% | 98.16 | 904.29 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="81.88% 83.64% 85.88% 87.10% 87.63% 87.19% 86.63%"} | 1.0 | 1.0 | -1 | greedy | **4.78** | 81.88% | 68.48% | 58.81% | 51.23% | 44.89% | 39.14% | 33.90% | 98.16 | 891.28 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="81.92% 83.92% 86.03% 86.96% 87.70% 87.34% 86.65%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.80**</u> | 81.92% | 68.74% | 59.14% | 51.43% | 45.10% | 39.39% | 34.13% | 98.16 | 893.15 |
+| 1.3M (Value Gate) {: data-conditional="81.49% 83.68% 85.84% 87.06% 87.58% 87.28% 86.52%"} | 1.0 | 1.0 | -1 | greedy | **4.76** | 81.49% | 68.19% | 58.53% | 50.96% | 44.63% | 38.96% | 33.71% | 98.16 | 904.29 |
+| 1.3M (mixed head) {: data-conditional="81.29% 83.31% 85.40% 86.86% 87.54% 87.17% 86.74%"} | 1.0 | 1.0 | -1 | greedy | **4.73** | 81.29% | 67.73% | 57.84% | 50.24% | 43.98% | 38.33% | 33.25% | 98.16 | 912.34 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="81.88% 83.64% 85.88% 87.10% 87.63% 87.19% 86.63%"} | 1.0 | 1.0 | -1 | greedy | **4.78** | 81.88% | 68.48% | 58.81% | 51.23% | 44.89% | 39.14% | 33.90% | 98.16 | 891.28 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="81.92% 83.92% 86.03% 86.96% 87.70% 87.34% 86.65%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.80**</u> | 81.92% | 68.74% | 59.14% | 51.43% | 45.10% | 39.39% | 34.13% | 98.16 | 893.15 |
 | 1.3M (CSTM-only) {: data-conditional="81.61% 83.55% 85.21% 86.61% 87.17% 86.92% 86.27%"} | 1.0 | 1.0 | -1 | greedy | **4.73** | 81.61% | 68.18% | 58.10% | 50.32% | 43.86% | 38.13% | 32.89% | 98.16 | 887.42 |
 
 </div>
@@ -2545,9 +2669,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="89.13% 81.54% 82.21% 83.36% 84.05% 84.03% 82.58%"} | 1.0 | 1.0 | -1 | probabilistic | **4.77** | 89.13% | 72.67% | 59.75% | 49.81% | 41.86% | 35.18% | 29.05% | 98.16 | 919.67 |
 | 0.65M (Muon + AdamW) {: data-conditional="89.52% 87.64% 87.52% 87.70% 87.33% 86.76% 85.49%"} | 1.0 | 1.0 | -1 | probabilistic | **5.34** | 89.52% | 78.46% | 68.66% | 60.21% | 52.58% | 45.62% | 39.00% | 98.16 | 907.88 |
 | 1.3M (Muon + AdamW) {: data-conditional="89.44% 87.39% 87.31% 87.14% 87.34% 86.68% 85.68%"} | 1.0 | 1.0 | -1 | probabilistic | **5.31** | 89.44% | 78.16% | 68.25% | 59.47% | 51.94% | 45.02% | 38.58% | 98.16 | 906.83 |
-| 1.3M (Vector gate) {: data-conditional="89.32% 87.46% 87.34% 87.37% 87.50% 86.87% 86.37%"} | 1.0 | 1.0 | -1 | probabilistic | **5.32** | 89.32% | 78.13% | 68.24% | 59.62% | 52.17% | 45.32% | 39.14% | 98.16 | 879.10 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="89.38% 87.99% 87.43% 87.37% 87.46% 86.94% 85.94%"} | 1.0 | 1.0 | -1 | probabilistic | **5.34** | 89.38% | 78.65% | 68.76% | 60.08% | 52.55% | 45.68% | 39.26% | 98.16 | 886.11 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="89.61% 88.04% 87.36% 87.35% 87.31% 87.16% 86.05%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.35**</u> | 89.61% | 78.89% | 68.91% | 60.19% | 52.56% | 45.81% | 39.42% | 98.16 | 907.12 |
+| 1.3M (Value Gate) {: data-conditional="89.32% 87.46% 87.34% 87.37% 87.50% 86.87% 86.37%"} | 1.0 | 1.0 | -1 | probabilistic | **5.32** | 89.32% | 78.13% | 68.24% | 59.62% | 52.17% | 45.32% | 39.14% | 98.16 | 879.10 |
+| 1.3M (mixed head) {: data-conditional="89.67% 87.74% 87.49% 87.43% 87.83% 87.38% 86.19%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.36**</u> | 89.67% | 78.68% | 68.83% | 60.18% | 52.86% | 46.19% | 39.81% | 98.16 | 896.39 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="89.38% 87.99% 87.43% 87.37% 87.46% 86.94% 85.94%"} | 1.0 | 1.0 | -1 | probabilistic | **5.34** | 89.38% | 78.65% | 68.76% | 60.08% | 52.55% | 45.68% | 39.26% | 98.16 | 886.11 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="89.61% 88.04% 87.36% 87.35% 87.31% 87.16% 86.05%"} | 1.0 | 1.0 | -1 | probabilistic | **5.35** | 89.61% | 78.89% | 68.91% | 60.19% | 52.56% | 45.81% | 39.42% | 98.16 | 907.12 |
 | 1.3M (CSTM-only) {: data-conditional="89.42% 87.50% 87.03% 87.31% 87.21% 86.62% 85.30%"} | 1.0 | 1.0 | -1 | probabilistic | **5.30** | 89.42% | 78.25% | 68.10% | 59.46% | 51.85% | 44.91% | 38.31% | 98.16 | 895.49 |
 
 </div>
@@ -2573,11 +2698,12 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DSpark (Muon, lk loss) {: data-conditional="91.48% 89.81% 89.37% 88.94% 88.79% 88.86% 86.91%"} | 0.0 | 1.0 | -1 | greedy | **5.67** | 91.48% | 82.15% | 73.42% | 65.30% | 57.98% | 51.52% | 44.77% | 128.93 | 2963.73 |
 | DSpark (Muon, no pos-0 bias) {: data-conditional="91.67% 90.28% 90.13% 89.33% 89.62% 89.40% 87.62%"} | 0.0 | 1.0 | -1 | greedy | **5.76** | 91.67% | 82.76% | 74.59% | 66.63% | 59.71% | 53.39% | 46.77% | 128.93 | 2963.73 |
 | DFlash (Muon) {: data-conditional="91.49% 88.51% 87.57% 88.04% 87.98% 88.34% 85.30%"} | 0.0 | 1.0 | -1 | greedy | **5.51** | 91.49% | 80.98% | 70.92% | 62.43% | 54.93% | 48.52% | 41.39% | 128.93 | 2963.73 |
-| 0.65M (Muon + AdamW) {: data-conditional="91.93% 90.35% 90.42% 89.93% 90.22% 89.72% 88.08%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.81**</u> | 91.93% | 83.06% | 75.11% | 67.55% | 60.94% | 54.68% | 48.16% | 128.93 | 2963.73 |
-| 1.3M (Muon + AdamW) {: data-conditional="91.69% 90.35% 90.24% 90.47% 90.28% 89.28% 88.15%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.81**</u> | 91.69% | 82.84% | 74.75% | 67.63% | 61.06% | 54.51% | 48.05% | 128.93 | 2963.73 |
-| 1.3M (Vector gate) {: data-conditional="91.75% 90.24% 90.46% 90.26% 90.18% 89.87% 88.50%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.81**</u> | 91.75% | 82.79% | 74.90% | 67.61% | 60.97% | 54.79% | 48.49% | 128.93 | 2963.73 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="91.71% 90.74% 89.94% 90.03% 89.81% 89.81% 87.89%"} | 0.0 | 1.0 | -1 | greedy | **5.80** | 91.71% | 83.21% | 74.85% | 67.38% | 60.52% | 54.35% | 47.77% | 128.93 | 2963.73 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="91.80% 90.56% 90.02% 89.78% 90.14% 89.73% 88.09%"} | 0.0 | 1.0 | -1 | greedy | **5.80** | 91.80% | 83.14% | 74.84% | 67.19% | 60.57% | 54.35% | 47.88% | 128.93 | 2963.73 |
+| 0.65M (Muon + AdamW) {: data-conditional="91.93% 90.35% 90.42% 89.93% 90.22% 89.72% 88.08%"} | 0.0 | 1.0 | -1 | greedy | **5.81** | 91.93% | 83.06% | 75.11% | 67.55% | 60.94% | 54.68% | 48.16% | 128.93 | 2963.73 |
+| 1.3M (Muon + AdamW) {: data-conditional="91.69% 90.35% 90.24% 90.47% 90.28% 89.28% 88.15%"} | 0.0 | 1.0 | -1 | greedy | **5.81** | 91.69% | 82.84% | 74.75% | 67.63% | 61.06% | 54.51% | 48.05% | 128.93 | 2963.73 |
+| 1.3M (Value Gate) {: data-conditional="91.75% 90.24% 90.46% 90.26% 90.18% 89.87% 88.50%"} | 0.0 | 1.0 | -1 | greedy | **5.81** | 91.75% | 82.79% | 74.90% | 67.61% | 60.97% | 54.79% | 48.49% | 128.93 | 2963.73 |
+| 1.3M (mixed head) {: data-conditional="91.79% 90.66% 90.43% 90.30% 90.42% 90.27% 88.57%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.84**</u> | 91.79% | 83.22% | 75.26% | 67.96% | 61.45% | 55.47% | 49.13% | 128.93 | 2963.73 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="91.71% 90.74% 89.94% 90.03% 89.81% 89.81% 87.89%"} | 0.0 | 1.0 | -1 | greedy | **5.80** | 91.71% | 83.21% | 74.85% | 67.38% | 60.52% | 54.35% | 47.77% | 128.93 | 2963.73 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="91.80% 90.56% 90.02% 89.78% 90.14% 89.73% 88.09%"} | 0.0 | 1.0 | -1 | greedy | **5.80** | 91.80% | 83.14% | 74.84% | 67.19% | 60.57% | 54.35% | 47.88% | 128.93 | 2963.73 |
 | 1.3M (CSTM-only) {: data-conditional="91.43% 90.58% 89.67% 89.85% 89.68% 89.27% 87.94%"} | 0.0 | 1.0 | -1 | greedy | **5.75** | 91.43% | 82.82% | 74.27% | 66.73% | 59.85% | 53.42% | 46.98% | 128.93 | 2963.73 |
 
 </div>
@@ -2603,9 +2729,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="74.82% 74.28% 77.38% 79.40% 80.79% 79.16% 78.83%"} | 1.0 | 1.0 | -1 | greedy | **3.74** | 74.82% | 55.58% | 43.01% | 34.15% | 27.59% | 21.84% | 17.22% | 128.93 | 2615.73 |
 | 0.65M (Muon + AdamW) {: data-conditional="75.14% 77.61% 80.16% 81.84% 82.38% 82.73% 79.96%"} | 1.0 | 1.0 | -1 | greedy | **3.97** | 75.14% | 58.32% | 46.74% | 38.26% | 31.52% | 26.07% | 20.85% | 128.93 | 2597.63 |
 | 1.3M (Muon + AdamW) {: data-conditional="74.91% 76.55% 78.37% 80.14% 81.62% 81.39% 80.01%"} | 1.0 | 1.0 | -1 | greedy | **3.86** | 74.91% | 57.34% | 44.94% | 36.02% | 29.40% | 23.93% | 19.14% | 128.93 | 2953.37 |
-| 1.3M (Vector gate) {: data-conditional="76.63% 78.76% 80.78% 82.96% 83.11% 83.53% 82.42%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.11**</u> | 76.63% | 60.35% | 48.76% | 40.45% | 33.62% | 28.08% | 23.14% | 128.93 | 2811.00 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="75.57% 78.97% 80.68% 82.17% 82.95% 82.63% 81.97%"} | 1.0 | 1.0 | -1 | greedy | **4.05** | 75.57% | 59.68% | 48.15% | 39.56% | 32.82% | 27.12% | 22.23% | 128.93 | 2735.50 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="75.87% 78.16% 80.58% 82.26% 83.31% 83.27% 82.26%"} | 1.0 | 1.0 | -1 | greedy | **4.05** | 75.87% | 59.30% | 47.79% | 39.31% | 32.75% | 27.27% | 22.43% | 128.93 | 2727.37 |
+| 1.3M (Value Gate) {: data-conditional="76.63% 78.76% 80.78% 82.96% 83.11% 83.53% 82.42%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.11**</u> | 76.63% | 60.35% | 48.76% | 40.45% | 33.62% | 28.08% | 23.14% | 128.93 | 2811.00 |
+| 1.3M (mixed head) {: data-conditional="75.93% 79.00% 80.11% 81.55% 82.81% 82.38% 82.56%"} | 1.0 | 1.0 | -1 | greedy | **4.04** | 75.93% | 59.98% | 48.05% | 39.18% | 32.45% | 26.73% | 22.07% | 128.93 | 2500.50 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="75.57% 78.97% 80.68% 82.17% 82.95% 82.63% 81.97%"} | 1.0 | 1.0 | -1 | greedy | **4.05** | 75.57% | 59.68% | 48.15% | 39.56% | 32.82% | 27.12% | 22.23% | 128.93 | 2735.50 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="75.87% 78.16% 80.58% 82.26% 83.31% 83.27% 82.26%"} | 1.0 | 1.0 | -1 | greedy | **4.05** | 75.87% | 59.30% | 47.79% | 39.31% | 32.75% | 27.27% | 22.43% | 128.93 | 2727.37 |
 | 1.3M (CSTM-only) {: data-conditional="74.53% 77.55% 79.12% 80.76% 82.52% 81.65% 81.76%"} | 1.0 | 1.0 | -1 | greedy | **3.91** | 74.53% | 57.80% | 45.73% | 36.93% | 30.48% | 24.89% | 20.35% | 128.93 | 2582.10 |
 
 </div>
@@ -2626,9 +2753,10 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | DFlash (Muon) {: data-conditional="85.42% 76.07% 76.14% 77.50% 79.43% 78.17% 77.19%"} | 1.0 | 1.0 | -1 | probabilistic | **4.11** | 85.42% | 64.98% | 49.48% | 38.34% | 30.46% | 23.81% | 18.38% | 128.93 | 2782.90 |
 | 0.65M (Muon + AdamW) {: data-conditional="85.19% 82.63% 81.68% 81.67% 81.38% 80.81% 79.95%"} | 1.0 | 1.0 | -1 | probabilistic | **4.54** | 85.19% | 70.39% | 57.50% | 46.96% | 38.22% | 30.88% | 24.69% | 128.93 | 2823.37 |
 | 1.3M (Muon + AdamW) {: data-conditional="86.04% 82.83% 82.22% 82.23% 81.84% 80.67% 81.13%"} | 1.0 | 1.0 | -1 | probabilistic | **4.61** | 86.04% | 71.26% | 58.59% | 48.18% | 39.43% | 31.81% | 25.80% | 128.93 | 2592.50 |
-| 1.3M (Vector gate) {: data-conditional="85.62% 82.59% 82.44% 82.86% 82.68% 81.44% 81.44%"} | 1.0 | 1.0 | -1 | probabilistic | **4.62** | 85.62% | 70.72% | 58.30% | 48.31% | 39.94% | 32.53% | 26.49% | 128.93 | 2856.90 |
-| 1.3M (Vector gate, Engram-only, step 1596) {: data-conditional="85.55% 83.30% 82.68% 82.13% 81.45% 81.66% 79.94%"} | 1.0 | 1.0 | -1 | probabilistic | **4.61** | 85.55% | 71.26% | 58.92% | 48.39% | 39.42% | 32.19% | 25.73% | 128.93 | 2669.60 |
-| 1.3M (Vector gate, Engram-only, step 2659) {: data-conditional="86.12% 83.77% 82.24% 82.54% 81.92% 81.34% 80.33%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.66**</u> | 86.12% | 72.15% | 59.33% | 48.97% | 40.11% | 32.63% | 26.21% | 128.93 | 2825.13 |
+| 1.3M (Value Gate) {: data-conditional="85.62% 82.59% 82.44% 82.86% 82.68% 81.44% 81.44%"} | 1.0 | 1.0 | -1 | probabilistic | **4.62** | 85.62% | 70.72% | 58.30% | 48.31% | 39.94% | 32.53% | 26.49% | 128.93 | 2856.90 |
+| 1.3M (mixed head) {: data-conditional="86.65% 83.67% 83.27% 82.55% 82.70% 81.32% 80.13%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.71**</u> | 86.65% | 72.49% | 60.37% | 49.84% | 41.21% | 33.51% | 26.85% | 128.93 | 2726.20 |
+| 1.3M (Value Gate, Engram-only, step 1596) {: data-conditional="85.55% 83.30% 82.68% 82.13% 81.45% 81.66% 79.94%"} | 1.0 | 1.0 | -1 | probabilistic | **4.61** | 85.55% | 71.26% | 58.92% | 48.39% | 39.42% | 32.19% | 25.73% | 128.93 | 2669.60 |
+| 1.3M (Value Gate, Engram-only, step 2659) {: data-conditional="86.12% 83.77% 82.24% 82.54% 81.92% 81.34% 80.33%"} | 1.0 | 1.0 | -1 | probabilistic | **4.66** | 86.12% | 72.15% | 59.33% | 48.97% | 40.11% | 32.63% | 26.21% | 128.93 | 2825.13 |
 | 1.3M (CSTM-only) {: data-conditional="85.09% 82.55% 82.21% 81.77% 81.98% 80.81% 78.79%"} | 1.0 | 1.0 | -1 | probabilistic | **4.55** | 85.09% | 70.24% | 57.74% | 47.22% | 38.71% | 31.28% | 24.65% | 128.93 | 2810.43 |
 
 </div>
