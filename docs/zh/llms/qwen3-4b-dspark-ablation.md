@@ -186,6 +186,21 @@ $$
 
 记忆仍由截至 \(x_{i-1}\) 的 2-gram、3-gram 查表得到，各 8 个 head、每头 16 维，每头桶数分别约 1.31M、2.62M。候选 \(u\) 仅用于打分，不参与历史查表。候选集合由 baseline 自身选择；修正后仍在完整词表上计算损失和采样。打分网络的最后一层以零初始化，起点保持 baseline 输出。
 
+#### Backbone–Markov Shared Memory {#backbone-markov-shared-memory}
+
+Backbone 与 Markov head 共用 n-gram 表，让记忆同时参与中间 hidden 计算和最终 logits 修正。在第二层 backbone 的输入 RMSNorm 之前，仅向 anchor 注入记忆。查表键截至 anchor \(x_0\)，得到的记忆即前文用于预测首个 token 的 \(m_1\)。
+
+令 \(h_0^{(1)}\in\mathbb{R}^{2560}\) 为 anchor 经过第一层后的 hidden。独立的 Q/K 投影将 \(h_0^{(1)}\) 和 \(m_1\) 映射到 256 维，各经 RMSNorm 后得到 \(q_B,k_B\)，再计算：
+
+$$
+g_B=\sigma\!\left(\frac{q_B^\top k_B}{\sqrt{256}}\right),\qquad
+\widetilde h_0^{(1)}=h_0^{(1)}+g_B W_{V,B}m_1.
+$$
+
+其中 \(W_{V,B}\in\mathbb{R}^{2560\times256}\) 将记忆投影到 backbone hidden 宽度。修正后的 anchor 进入第二层，其余位置通过块内 attention 读取这部分信息。Markov head 继续按各预测位置的已知历史查同一组表，使用自己的门控与 value 投影。
+
+两路共享表参数，读取投影各自独立，梯度共同更新记忆。新增读取模块共 **1,376,768** 个参数，\(W_{V,B}\) 以零初始化。每个 block 只增加一次 anchor 读取，后续位置仍并行经过 backbone。实验沿用 2-gram 每头约 1.31M、3-gram 每头约 2.62M 桶，各 8 个 head、每头 16 维。
+
 ## 2 Training Metrics {#_3}
 
 <figure class="dspark-table-figure" markdown="1">
@@ -2244,7 +2259,7 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 | 1.3M (mixed head) {: data-conditional="86.23% 84.21% 84.24% 84.68% 84.81% 84.68% 84.26%"} | 1.0 | 1.0 | -1 | probabilistic | **4.84** | 86.23% | 72.62% | 61.18% | 51.81% | 43.94% | 37.20% | 31.35% |
 | 1.3M (Value-gate-only, step 1596) {: data-conditional="85.76% 84.51% 84.86% 84.80% 84.83% 84.81% 83.85%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.85**</u> | 85.76% | 72.47% | 61.50% | 52.15% | 44.24% | 37.52% | 31.46% |
 | 1.3M (Value-gate-only, step 2659) {: data-conditional="85.92% 84.62% 84.42% 84.87% 85.02% 84.78% 83.97%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.85**</u> | 85.92% | 72.70% | 61.37% | 52.08% | 44.28% | 37.54% | 31.52% |
-| 1.3M (Candidate-only) {: data-conditional="80.20% 81.47% 83.32% 84.90% 84.99% 85.72% 84.79%"} | 1.0 | 1.0 | -1 | greedy | **4.48** | 80.20% | 65.34% | 54.45% | 46.22% | 39.29% | 33.68% | 28.56% |
+| 1.3M (Candidate-only) {: data-conditional="85.64% 84.18% 84.54% 84.48% 84.66% 84.48% 83.84%"} | 1.0 | 1.0 | -1 | probabilistic | **4.81** | 85.64% | 72.09% | 60.94% | 51.48% | 43.59% | 36.82% | 30.87% |
 
 </div>
 
