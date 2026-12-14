@@ -4,7 +4,7 @@
 
 ### 1.1 Baseline Design {#_1}
 
-DSpark baseline 读取 Qwen3-4B 的中间层隐藏状态，用五层 GQA backbone 并行预测接下来 7 个位置的基础 logits，再由 Markov head 根据前一个 token 逐步修正。Target、token embedding 和 LM head 均冻结。并行预测与顺序采样的推导见 [Speculative Decoding §5.2 DSpark](speculative-decoding.md#52-dspark)。
+DSpark 用五层 GQA backbone 读取 Qwen3-4B 的中间层特征，一次算出未来 7 个位置的基础 logits。采样时，Markov head 根据上一个 token 逐位修正 logits。Target、token embedding 和 LM head 均冻结。推导见 [Speculative Decoding §5.2](speculative-decoding.md#52-dspark)。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -22,7 +22,7 @@ DSpark baseline 读取 Qwen3-4B 的中间层隐藏状态，用五层 GQA backbon
 <figcaption>DSpark baseline 的模型配置</figcaption>
 </figure>
 
-参数量拆分如下。Backbone 各项按五层合计，7 个预测位置共享参数；不计 target 模型本体。
+下表汇总五层 backbone 的参数，7 个预测位置共享权重。总量不含 target 模型本体。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -51,15 +51,15 @@ DSpark baseline 读取 Qwen3-4B 的中间层隐藏状态，用五层 GQA backbon
 
 ### 1.2 Ablation Study {#_2}
 
-以下训练消融均以 GQA baseline 为对照，各改一项；SWA 以 MLA 为对照。
+SWA 以 MLA 为对照，其余消融均以 GQA 为对照。
 
-<span class="ablation-sq">\(\blacksquare\)</span>**Tau loss.** 附加
+<span class="ablation-sq">\(\blacksquare\)</span>**Tau loss.** 在原损失上加上下式的 0.1 倍。
 
 $$
 L_{\tau}=\frac{8-\tau}{7},
 $$
 
-系数 0.1。CE 与 L1 仍按位置衰减，该项不衰减。
+CE 和 L1 沿用位置衰减，新增项不衰减。
 
 <span class="ablation-sq">\(\blacksquare\)</span>**MLA.** 将 backbone attention 替换为 MLA。32 个 query heads，每头 QK 为 64 content + 64 RoPE，V 为 128，KV latent 为 512。
 
@@ -73,14 +73,14 @@ $$
 
 ### 1.3 Markov MLA {#markov-mla}
 
-该变体将 backbone attention 替换为 MLA，并在原有 Markov head 的 `W₁ → W₂` 之间加入 MLA。Backbone 并行计算各位置的基础 logits，Markov head 则根据上一个生成 token 和 target context，逐步修正 logits 并采样。
+该变体同时改动两处。Backbone 用 MLA 替换 GQA，Markov head 在 \(W_1\) 和 \(W_2\) 之间加入 MLA，使前驱 token 在每一步都能查询 target context。
 
 <figure id="fig-markov-mla" markdown="span">
   ![Backbone MLA 与 Markov MLA 架构](../../assets/images/qwen3-4b-dspark-ablation/markov-mla.svg){ width="100%" style="display: block; margin: 0 auto;" }
   <figcaption style="color: var(--md-default-fg-color--light); font-style: normal; margin-top: 0;">Fig. 1: Backbone MLA 与 Markov MLA 架构</figcaption>
 </figure>
 
-五层 target features 按 token 拼接，经 FC 和 RMSNorm 融合为 \(C\)。Markov MLA 的 Q 来自上一个 token 的 embedding \(z_i=W_1[x_{i-1}]\)，K/V 由 \(C\) 投影得到。以本轮起始 token \(x_0\) 为边界，所有生成步骤都读取同一段早于 \(x_0\) 的 context：
+将 target 五个中间层的特征按 token 拼接，经线性投影和 RMSNorm 得到 \(C\)。第 \(i\) 步用前驱 token 的 embedding \(z_i=W_1[x_{i-1}]\) 构造 Q。各步共用由 \(C\) 投影得到的 K/V，只读取 anchor \(x_0\) 之前的历史。
 
 $$
 b_i=W_2\,\mathrm{MLA}(z_i,C),\qquad
@@ -91,18 +91,18 @@ $$
 
 ### 1.4 Markov-Engram {#markov-engram}
 
-Markov-Engram 沿用五层 GQA backbone，在 Markov head 的 `W₁ → W₂` 之间加入 n-gram 查表。预测 \(x_i\) 时，分别用以 \(x_{i-1}\) 结尾的 2-gram 和 3-gram 查表。每阶用 8 个哈希头，每头读出 16 维，16 个结果拼成 256 维记忆向量 \(m_i\)。第一步预测 \(x_1\) 时，3-gram 由 anchor \(x_0\) 和它之前的两个 token 组成。
+Markov-Engram 保留 GQA backbone，在 Markov head 中用局部历史修正前驱 token 的表示。预测 \(x_i\) 时，用截至 \(x_{i-1}\) 的连续 2-gram 和 3-gram 查表。两阶各有 8 个哈希头，每头读出 16 维，拼成 256 维记忆 \(m_i\)。首步的 3-gram 为 \((x_{-2},x_{-1},x_0)\)，其中 \(x_0\) 是 anchor。
 
-负责预测 \(x_i\) 的 backbone hidden 投影为 256 维 query \(q_i\)，\(m_i\) 投影为同宽的 key \(k_i\)。两者分别经过 RMSNorm，再用缩放点积得到标量门控，决定当前上下文采用多少查表结果：
+将 backbone 在位置 \(i\) 的隐状态 \(h_i\) 和记忆 \(m_i\) 分别投影到 256 维，经 RMSNorm 得到 \(q_i,k_i\)。两者的相似度控制记忆修正的幅度。
 
 $$
 g_i=\sigma\!\left(\frac{q_i^\top k_i}{\sqrt{256}}\right),\qquad
 \ell_i=\ell_i^0+W_2\!\left(W_1[x_{i-1}]+g_i W_V m_i\right).
 $$
 
-其中 \(\sigma\) 为 sigmoid，\(\ell_i^0\) 为 backbone hidden 经冻结 LM head 得到的基础 logits，\(\ell_i\) 为加入 Markov 修正后的最终 logits。\(W_V\) 将记忆投影为 256 维修正向量，并以零初始化，使训练起点的 logits 与同 seed 的 baseline 一致。
+\(\ell_i^0\) 来自冻结的 LM head。记忆投影 \(W_V\) 初始化为零，因此相同随机种子下，模型初始 logits 与 DSpark 一致。
 
-下表按单个预测位置列出计算维度，所有预测位置共享参数。
+下表对应 0.13M 配置。全文用 2-gram 每头的桶数标记容量。3-gram 每头的桶数约为其两倍。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -128,13 +128,13 @@ $$
 
 #### Signed-Square-Root Gate {#signed-square-root-gate}
 
-标量门控还可在 sigmoid 前加入保留符号的平方根变换。令 \(s_i=q_i^\top k_i/\sqrt{256}\)，变换后使用 \(g_i=\sigma\!\left(\operatorname{sign}(s_i)\sqrt{\max(|s_i|,10^{-6})}\right)\)，其中 \(\operatorname{sign}\) 为符号函数。该变换可与 Value Gate 叠加，不增加参数；未单独标注的实验使用原始门控公式。
+令 \(s_i=q_i^\top k_i/\sqrt{256}\)。可选门控 \(g_i=\sigma(\operatorname{sign}(s_i)\sqrt{\max(|s_i|,10^{-6})})\) 压缩大幅值输入，减轻 sigmoid 饱和。该变换不增加参数，可与 Value Gate 叠加。默认使用原始点积。
 
 #### Context-Conditioned Value Gate {#hidden-gate}
 
-Context-Conditioned Value Gate（上下文条件化值门控，简称 **Value Gate**）在 Markov-Engram 的标量门控之外，增加由 backbone hidden 控制的逐维门控。原来的 \(g_i\) 调节整条记忆的强度，新增的 \(a_i\) 决定其中哪些修正分量被增强或抑制。
+标量 \(g_i\) 对所有通道使用相同的权重。Value Gate 额外从 \(h_i\) 预测 256 个系数，逐通道缩放记忆向量。
 
-令 \(h_i\in\mathbb{R}^{2560}\) 为负责预测 \(x_i\) 的 backbone hidden，\(m_i\) 为上述 n-gram 记忆，则：
+对 \(h_i\in\mathbb{R}^{2560}\)，定义
 
 $$
 a_i=2\sigma\!\left(W_a\operatorname{RMSNorm}(h_i)+b_a\right)
@@ -145,13 +145,13 @@ $$
 \ell_i=\ell_i^0+W_2\!\left(W_1[x_{i-1}]+g_i\left(a_i\odot v_i\right)\right).
 $$
 
-其中 \(W_a\in\mathbb{R}^{256\times2560}\) 和 \(b_a\in\mathbb{R}^{256}\) 为可训练的门控投影权重与偏置，\(v_i\in\mathbb{R}^{256}\) 为记忆投影后的修正向量。\(\odot\) 表示逐元素相乘，\(g_i\) 沿用上述 Q/K 标量门控。
+\(\odot\) 表示逐元素相乘。
 
-\(W_a\) 和 \(b_a\) 均以零初始化，使 \(a_i\) 的每个分量均为 1，起点保持原有 Engram 的行为。新增一层 RMSNorm 和一个带 bias 的 \(2560\to256\) 投影，共 **658,176** 个参数，7 个预测位置共享。
+\(W_a\) 和 \(b_a\) 初始化为零，此时 \(a_i=\mathbf 1\)。RMSNorm 和带偏置的 \(2560\to256\) 投影共增加 **658,176** 个参数。
 
 #### Mixed Heads {#mixed-heads}
 
-Mixed Heads 在连续 2-gram、3-gram 之外，加入单个历史 token 和跳过中间 token 的组合。预测 \(x_i\) 时，各 head 的查表键如下，全部来自已知历史：
+Mixed Heads 允许不同的 3-gram 共享部分记忆。例如，只要首尾 token 相同，中间 token 的变化就不影响 \((x_{i-3},x_{i-1})\) 的查表结果。
 
 <div class="dspark-three-line dspark-compact" markdown="1">
 
@@ -166,9 +166,9 @@ Mixed Heads 在连续 2-gram、3-gram 之外，加入单个历史 token 和跳�
 
 </div>
 
-共 24 个 head，每头读出 16 维，拼接得到 384 维记忆。Q/K 宽度相应改为 384，标量门控的缩放分母为 \(\sqrt{384}\)；value 仍投影到 256 维，再与 \(W_1[x_{i-1}]\) 相加。
+共 24 个 head，每头读出 16 维，拼接得到 384 维记忆。Q/K 宽度相应改为 384，标量门控的缩放分母为 \(\sqrt{384}\)。Value 仍投影到 256 维，再与 \(W_1[x_{i-1}]\) 相加。
 
-这些查表键让不同局部序列共享部分记忆，例如中间 token 改变时，\((x_{i-3},x_{i-1})\) 仍可命中同一条记录。Mixed Heads 改变记忆的索引方式，可与上述两种门控叠加。
+该设计可与两种门控叠加。与原配置相比，Mixed Heads 同时增加了表容量和投影宽度，单独评估索引方式需要匹配参数量。
 
 #### Candidate-Conditioned Scoring {#candidate-conditioned-scoring}
 
@@ -182,13 +182,13 @@ F_\theta\!\left(h_i,E[x_{i-1}],E[u],m_i\right), & u\in\mathcal C_i,\\
 \end{cases}
 $$
 
-其中 \(u\) 为候选 token，\(E\) 为冻结的 target 输入 embedding 表，\(F_\theta\) 为所有候选和预测位置共享的可训练网络。\(h_i\)、前驱 embedding、候选 embedding 各为 2560 维，历史记忆 \(m_i\) 为 256 维；四路分别投影到 128 维，拼接后经 \(512\to128\to1\) 的两层网络，中间使用 SiLU，输出一个标量修正。它替代原有 Engram 的门控与 value 读出，让修正同时依赖上下文、历史记忆和候选身份。
+\(F_\theta\) 在所有位置和候选间共享。网络将 \(h_i\)、前驱和候选的冻结 embedding（各 2560 维）以及历史记忆 \(m_i\)（256 维）分别投影到 128 维，拼接后经 \(512\to128\to1\) 的 SiLU 网络输出修正量。末层初始化为零。
 
-记忆仍由截至 \(x_{i-1}\) 的 2-gram、3-gram 查表得到，各 8 个 head、每头 16 维，每头桶数分别约 1.31M、2.62M。候选 \(u\) 仅用于打分，不参与历史查表。候选集合由 baseline 自身选择；修正后仍在完整词表上计算损失和采样。打分网络的最后一层以零初始化，起点保持 baseline 输出。
+查表沿用 1.3M 配置，键只包含截至 \(x_{i-1}\) 的历史。候选身份仅参与打分。Top-32 限定可修正的 token，损失和采样仍覆盖完整词表。
 
 #### Backbone–Markov Shared Memory {#backbone-markov-shared-memory}
 
-Backbone 与 Markov head 共用 n-gram 表，让记忆同时参与中间 hidden 计算和最终 logits 修正。在第二层 backbone 的输入 RMSNorm 之前，仅向 anchor 注入记忆。查表键截至 anchor \(x_0\)，得到的记忆即前文用于预测首个 token 的 \(m_1\)。
+Backbone 与 Markov head 共用 1.3M 表。第一层结束后，backbone 在第二层输入 RMSNorm 之前将首步记忆 \(m_1\) 加到 anchor 上。
 
 令 \(h_0^{(1)}\in\mathbb{R}^{2560}\) 为 anchor 经过第一层后的 hidden。独立的 Q/K 投影将 \(h_0^{(1)}\) 和 \(m_1\) 映射到 256 维，各经 RMSNorm 后得到 \(q_B,k_B\)，再计算：
 
@@ -197,9 +197,9 @@ g_B=\sigma\!\left(\frac{q_B^\top k_B}{\sqrt{256}}\right),\qquad
 \widetilde h_0^{(1)}=h_0^{(1)}+g_B W_{V,B}m_1.
 $$
 
-其中 \(W_{V,B}\in\mathbb{R}^{2560\times256}\) 将记忆投影到 backbone hidden 宽度。修正后的 anchor 进入第二层，其余位置通过块内 attention 读取这部分信息。Markov head 继续按各预测位置的已知历史查同一组表，使用自己的门控与 value 投影。
+\(W_{V,B}\in\mathbb{R}^{2560\times256}\) 初始化为零。其余位置通过块内 attention 读取更新后的 anchor，backbone 每个 block 只需读取一次记忆。
 
-两路共享表参数，读取投影各自独立，梯度共同更新记忆。新增读取模块共 **1,376,768** 个参数，\(W_{V,B}\) 以零初始化。每个 block 只增加一次 anchor 读取，后续位置仍并行经过 backbone。实验沿用 2-gram 每头约 1.31M、3-gram 每头约 2.62M 桶，各 8 个 head、每头 16 维。
+Markov head 仍逐步查表。两路各自学习门控和投影，共同更新记忆表。Backbone 侧新增 **1,376,768** 个参数。
 
 ## 2 Training Metrics {#_3}
 
@@ -229,25 +229,25 @@ $$
 
 ### 3.1 Tau loss {#tau-loss}
 
-Tau loss 使 \(\tau\) 提高 0.54%，收益主要出现在后续位置和训练中后期。
+加入 Tau loss 后，CE 从 1.1191 升至 1.1260，Acc. 几乎不变，\(\tau\) 却提高了 0.54%。差异集中在训练中后期的靠后位置。若按 CE 选模型，这组实验会选出接受长度较短的 baseline。
 
 ![末段各位置接受率相对 baseline 的差异](../../assets/images/qwen3-4b-dspark-ablation/tau-loss-position.svg){ width="50%" }
 
 ### 3.2 MLA 与历史窗口 {#mla}
 
-MLA 的可训练参数从 615.2M 降至 612.1M，\(\tau\) 下降 0.45%，差距未随 draft 位置明显扩大。
+用 MLA 替换 GQA 后，可训练参数仅减少 3.1M，\(\tau\) 下降 0.45%。各位置的接受率差距没有随预测距离明显扩大。
 
 ![末段各位置接受率相对 baseline 的差异](../../assets/images/qwen3-4b-dspark-ablation/mla-position.svg){ width="50%" }
 
-MLA 的压缩表示每层每 token 包含 \(512+64=576\) 个数，约为 GQA 的 \(1/3.6\)。当前实现缓存展开后的 K/V，这一比例不代表实际 KV cache 的节省。
+MLA 的主要压缩空间在 KV cache。每层每 token 只需保存 \(512+64=576\) 个数就能表示压缩态，GQA 的 K/V 共 \(2\times8\times128=2048\) 个数。当前实现缓存展开后的 K/V，尚未兑现这部分节省。
 
-进一步缩短历史窗口会降低接受长度，窗口越小损失越大。SWA128 相对 MLA 的 \(\tau\) 下降 5.47%，且差距在训练早期已出现。块内双向 attention 无法完全补偿历史信息的减少。
+相比替换 attention，截短历史的代价更大。SWA128 相对 MLA 的 \(\tau\) 下降 5.47%，训练早期就已出现差距。[生成评测](#mal-vs-attention)中，HumanEval 对短窗口最敏感。
 
 ![末段各位置接受率相对 MLA 的差异](../../assets/images/qwen3-4b-dspark-ablation/swa-position.svg){ width="50%" }
 
 ### 3.3 Anchor 输入与块内 K/V {#anchor-kv}
 
-Context-only 和 all-mask 的 \(\tau\) 分别下降 1.76% 和 1.61%，但影响的位置不同：移除块内 K/V 主要影响后续位置，移除 anchor 输入主要影响首位置。两组均保留 Markov head 的前驱 token 输入。
+两项消融都保留 Markov head 的前驱输入，却在不同位置损失最多。移除 backbone 的 anchor 输入（all-mask）主要损害首位预测。保留 anchor 但移除块内 K/V（context-only）主要损害后续预测，说明后续位置还需要通过块内 attention 读取信息。
 
 ![Context-only 各位置接受率相对 baseline 的差异](../../assets/images/qwen3-4b-dspark-ablation/context-only-position.svg){ width="50%" }
 
@@ -255,7 +255,7 @@ Context-only 和 all-mask 的 \(\tau\) 分别下降 1.76% 和 1.61%，但影响�
 
 ### 3.4 三层 aux {#aux}
 
-减少特征层使输入投影参数从 32.77M 降至 19.66M，总可训练参数减少 2.13%，代价是 \(\tau\) 下降 1.52%，后续位置受影响更大。
+将 target 特征从五层减至三层，输入投影缩小 40%（32.77M → 19.66M），全模型可训练参数仅减少 2.13%。\(\tau\) 下降 1.52%，损失集中在后续位置。
 
 ![末段各位置接受率相对 baseline 的差异](../../assets/images/qwen3-4b-dspark-ablation/aux-3layers-position.svg){ width="50%" }
 
@@ -288,23 +288,23 @@ Context-only 和 all-mask 的 \(\tau\) 分别下降 1.76% 和 1.61%，但影响�
 
 <p class="dspark-subheading" id="_4">训练方式</p>
 
-Offline 和 online 训练均使用预先生成的对话样本，由冻结的 Qwen3-4B 提供 target hidden states。每个样本最多采样 512 个 anchor，仅监督回复部分。DSpark 的损失为 \(0.1L_{\mathrm{CE}}+0.9L_{\mathrm{L1}}+L_{\mathrm{conf}}\)，位置权重为 \(\exp(-i/4)\)，其中 \(i=0,\ldots,6\)。
+两种训练方式都使用预先生成的回答。Offline 和 online 只区分何时提取 Qwen3-4B 的隐状态。每个样本最多采样 512 个 anchor，仅监督回复部分。DSpark 的损失为 \(0.1L_{\mathrm{CE}}+0.9L_{\mathrm{L1}}+L_{\mathrm{conf}}\)，位置权重为 \(\exp(-i/4)\)，其中 \(i=0,\ldots,6\)。
 
 - **Offline training** 用于第 2 节的训练消融。训练前先计算全部样本的 target hidden states 并缓存，供后续各轮训练复用。Draft 训练的 global batch size 为 512。峰值学习率为 \(6\times10^{-4}\)，warmup 占完整 26,160 步学习率计划的 4%。消融实验实际训练 2,616 个 optimizer step，约 1 个 epoch。
-- **Online training** 在训练期间由 SGLang 计算 target hidden states。MAL vs. Epochs 的 baseline 使用 global batch size 504；Markov MLA 和 Markov GQA 也采用 online training。
+- **Online training** 在训练期间由 SGLang 计算 target hidden states。MAL vs. Epochs 的 baseline 使用 global batch size 504。Markov MLA 和 Markov GQA 也采用 online training。
 
 <p class="dspark-subheading" id="_6">测试数据集</p>
 
-- **GSM8K**：1,319 道小学数学测试题。提示为 `Question: …` 和 `Answer:`；5-shot 在此基础上加入训练集前五题及完整解答，0-shot 不加示例。[数据集](https://github.com/openai/grade-school-math)
+- **GSM8K**：1,319 道小学数学测试题。提示为 `Question: …` 和 `Answer:`。5-shot 在此基础上加入训练集前五题及完整解答，0-shot 不加示例。[数据集](https://github.com/openai/grade-school-math)
 - **HumanEval**：164 道 Python 函数补全题。[数据集](https://github.com/openai/human-eval)
 - **MT-Bench**：80 组双轮对话，第二轮保留首轮问答作为上下文。[论文](https://arxiv.org/abs/2306.05685)
-- **MT-Bench-Zh** MT-Bench 的中文版本，同样为双轮对话评测。
+- **MT-Bench-Zh**：MT-Bench 的中文版本，同样为双轮对话评测。
 - **MATH-500**：500 道竞赛数学题，使用全部测试题。[数据集](https://huggingface.co/datasets/HuggingFaceH4/MATH-500)
 - **AIME 2024**：AIME I、II 共 30 道题。与 MATH-500 使用相同提示，要求逐步推理并将答案写在 `\boxed{}` 中。[数据集](https://huggingface.co/datasets/Maxwell-Jia/AIME_2024)
 
 <p class="dspark-subheading" id="metrics">Metrics</p>
 
-训练时，设 \(p_i\)、\(q_i\) 分别为第 \(i\) 个位置的 target 与 draft 分布。概率采样的接受率为
+给定同一前缀，设 \(p_i,q_i\) 为位置 \(i\) 的 target 和 draft 分布。概率起草并采用拒绝采样时，单步接受概率等于两个分布的重叠度。
 
 <span id="eq-token-overlap"></span>
 
@@ -314,7 +314,7 @@ a_i
 =1-\tfrac12\lVert p_i-q_i\rVert_1.\tag{1}
 $$
 
-估算的平均接受长度 \(\tau\) 由各位置接受率的前缀乘积计算，包含一个 bonus token：
+训练时沿给定回答计算各位置的重叠度，再用前缀乘积估算每轮接受长度（含一个额外 token）。
 
 <span id="eq-prefix-tau"></span>
 
@@ -323,11 +323,22 @@ $$
 =1+\sum_{i=0}^{6}\prod_{j=0}^{i}a_j.\tag{2}
 $$
 
-实测平均接受长度 MAL 为 \(1+\text{接受的 draft token 总数}/\text{验证轮数}\)，其中 1 表示 bonus token。`pos-i` 为前 \(i\) 个候选 token 全部被接受的轮次占比。MIT、MOT 分别为成功请求的平均输入、输出 token 数；MT-Bench 合并两轮请求统计。MOL 表示每题平均输出 token 数。
+生成时，记 \(S_i\) 为前 \(i\) 个候选全部通过验证的轮次占比，即表中的 `pos-i`，令 \(S_0=1\)。第 \(i\) 位的条件接受率为 \(S_i/S_{i-1}\)。实测平均接受长度满足
+
+$$
+\mathrm{MAL}=1+\frac{\text{接受的 draft token 总数}}{\text{验证轮数}}
+=1+\sum_{i=1}^{7}S_i.
+$$
+
+因此，两个模型的 MAL 差值可以按列相减后求和。后续列也包含前面各步的影响。要判断哪一步的预测改善，需比较条件接受率。
+
+**汇总口径。** Overall 对 GSM8K（0-shot）、HumanEval、MT-Bench、MATH-500 和 AIME 2024 等权平均。先分别平均 MAL 和各列 \(S_i\)，再用相邻两列的均值计算条件接受率。MIT、MOT 为成功请求的平均输入、输出 token 数，MT-Bench 合并两轮请求统计。MOL 为每题平均输出 token 数。
 
 ### 4.2 MAL vs. Epochs {#mal-vs-epochs}
 
 每个 epoch 包含 2658 个训练 step。除 GSM8K (5-shot) 使用普通 vLLM 评测外，其余结果采用 4.1 节的批次不变设置。
+
+T = 0 时，五项基准的平均 MAL 在第 1、5、10 个 epoch 分别约为 5.10、5.68、5.77。前 5 个 epoch 已取得从第 1 到第 10 个 epoch 总增量的约 87%。第 5 个 epoch 之后，MT-Bench 仍提高 0.104，而 GSM8K（0-shot）只提高 0.038。
 
 <p class="dspark-subheading" id="gsm8k">GSM8K</p>
 
@@ -863,7 +874,7 @@ $$
 
 ### 4.3 MAL vs. Sampling/Verification {#vs}
 
-T 表示 target temperature，Top-p、Top-k 为 target 截断参数，min-p 固定为 0。Probabilistic draft 使用相同温度，但不做 top-p/top-k 截断；greedy draft 取最大概率 token。T=0 时两者均采用 greedy。使用 huggingface上 `deepseek-ai/dspark_qwen3_4b_block7`官方权重。
+使用 Hugging Face 上的官方权重 `deepseek-ai/dspark_qwen3_4b_block7`。T、top-p 和 top-k 控制 target 采样，min-p 固定为 0。概率起草沿用 target 温度，保留完整词表。贪心起草直接取 argmax。T = 0 时两者相同。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -882,11 +893,13 @@ T 表示 target temperature，Top-p、Top-k 为 target 截断参数，min-p 固�
 <figcaption>官方 DSpark 权重在不同采样设置下的接受率</figcaption>
 </figure>
 
-在 T=0.7、top-p=0.8、top-k=20 时，两种 draft 采样方式的 MAL 接近。T=1、无截断时，probabilistic 比 greedy 提高约 5.1%，而输出长度接近。Draft 采样方式的收益取决于 target 的采样设置。
+T = 1 且不截断时，概率起草每轮多接受 0.298 个 token。其中 0.129 来自 pos-5 至 pos-7 的累计接受率差。换成 T = 0.7、top-p = 0.8、top-k = 20 后，两种起草方式只差 0.004。温度与截断参数同时改变，无法单独估计温度的影响。
 
 ### 4.4 MAL vs. Attention {#mal-vs-attention}
 
 GQA baseline 采用 online training，评测 checkpoint 为 step 2616（约 1 epoch）。
+
+**窗口缩至 128 时，HumanEval 损失最大。** T = 1、概率起草时，MLA 的五项平均 MAL 为 4.50，窗口缩至 1024、512 时分别为 4.51、4.47，缩至 128 时降到 4.18。仅 HumanEval 一项就从 4.80 降至 4.02，占五项总降幅的约一半。T = 0 和 T = 1 贪心起草时，降幅最大的也都是 HumanEval。
 
 <p class="dspark-subheading" id="attention-gsm8k">GSM8K</p>
 
@@ -1205,9 +1218,11 @@ GQA baseline 采用 online training，评测 checkpoint 为 step 2616（约 1 ep
 
 ### 4.5 MAL vs. Markov-Engram {#mal-vs-markov-engram}
 
-所有模型采用 online training。DSpark 为训练 3 epoch 的对照；0.13M Engram 和 Markov RNN 分别评测 1、3 epoch，2.6M Engram 评测 3 epoch，对应 step 2658 和 7974。主要比较相同训练量的 3 epoch 结果。
+各模型均采用 online training。主对比使用 3 个 epoch（step 7974）的 checkpoint。0.13M Engram 和 Markov RNN 另列 1 个 epoch（step 2658）的结果。
 
-GSM8K 中，两组 Engram 的 3 epoch 结果包含 0-shot 和 5-shot，其余仅评测 0-shot。其他基准设置同 4.2 节。
+GSM8K 的 5-shot 对比只包含 DSpark 和两种训练满 3 个 epoch 的 Engram。其余设置同第 4.2 节。
+
+**全量训练下，扩表的收益集中在个别任务。** T = 1、概率起草时，按表中数值计算，DSpark、0.13M、2.6M 的五项平均 MAL 分别为 5.024、5.080、5.082。扩表后 AIME 和 MATH-500 合计增加 0.07，GSM8K 一项就减少 0.06。若用贪心起草，扩表后 AIME 反而从 4.13 降至 3.85。
 
 
 <p class="dspark-subheading" id="engram-gsm8k-0-shot">GSM8K (0-shot)</p>
@@ -1614,22 +1629,19 @@ GSM8K 中，两组 Engram 的 3 epoch 结果包含 0-shot 和 5-shot，其余仅
 </details>
 
 
-以下分析对应 Markov-Engram (0.13M) 配置，GSM8K 含 0-shot 与 5-shot 结果。相同训练量（3 epoch）下，Markov-Engram 在 18 组对比中的 13 组 MAL 高于 baseline，其余 5 组差值在 ±0.5% 以内（含 1 组持平）：GSM8K 的 0-shot 与 5-shot 均基本持平（-0.5%–+0.2%），HumanEval 高 0.7%–1.1%，MT-Bench 高 0.5%–1.4%（T = 1 greedy 略低 0.2%），MATH-500 高 0.2%–0.9%，AIME 高 0.2%–3.4%。
-
-T = 1 时，probabilistic draft 相对 greedy 的 MAL 在 GSM8K 0-shot、HumanEval、MT-Bench、MATH-500、AIME 上分别提高 5.5%、0.8%、6.5%、12.7%、19.5%，GSM8K 5-shot 则下降 1.0%。AIME 的差距主要来自首位置接受率（86.1% vs. 75.6%）。这些结果说明采样方式对 MAL 的影响随任务变化。
+**AIME 上，起草方式的影响大于扩表。** 固定 0.13M、T = 1，将贪心起草改为概率起草，MAL 从 4.13 升至 4.93。首位接受率从 75.63% 升至 86.14%。若只替换首位接受率，保持贪心起草的后六位条件接受率不变，则 MAL 约为 \(1+(4.13-1)\times86.14/75.63=4.56\)。按这个替换顺序，首位解释约 0.43，其余位置合计约 0.37。
 
 ### 4.6 MAL vs. Markov Engram (1/10 Train Set) {#mal-vs-engram-subset}
 
-使用 1/10 训练集，DSpark 与 Markov-Engram 均评测 step 2659。三组 Engram 的每头 2-gram / 3-gram 桶数分别为 0.131M / 0.262M、1.31M / 2.62M 和 2.62M / 5.24M，表中按 2-gram 容量简称 0.13M、1.3M、2.6M。每阶 8 个哈希头，每头 16 维。GSM8K 使用 0-shot；所有结果均为 top-p = 1、top-k = -1。
+固定 Open PerfectBlend 的 1/10 训练集，重复使用同一批回答。各模型均评测 step 2659。GSM8K 使用 0-shot，所有评测均设 top-p = 1、top-k = −1。三种配置每头的 2-gram / 3-gram 桶数分别为 0.131M / 0.262M、1.31M / 2.62M 和 2.62M / 5.24M。
 
+**Engram-only** 从 DSpark (AdamW) step 2659 初始化，冻结 backbone 和原 Markov head，再训练 1.3M Engram 2659 步。该配置用于隔离记忆模块的作用，训练总步数多于从头联合训练。
 
-“1.3M (Engram-only)” 配置从 DSpark (AdamW) step 2659 初始化，冻结 backbone 和 Markov，仅训练 1.3M Engram；以下使用该实验的 step 2659 checkpoint。
-
-“1.3M (Muon + AdamW)” 在 DSpark 部分使用 Muon，Engram 部分使用 AdamW。
+**Muon + AdamW** 用 Muon 更新 DSpark，用 AdamW 更新 Engram。
 
 <p class="dspark-subheading" id="engram-subset-overall">Overall</p>
 
-对上述五个测试集取等权宏平均：每个模型的 MAL 与 pos-1 至 pos-7 均为五个基准的等权平均值，条件接受率由平均后的累计值逐位相除得到。
+T = 1、概率起草时，1.3M 联合训练相对 DSpark (Muon) 少 0.10 MAL（4.35 vs. 4.45）。在 AdamW 对照中，冻结 DSpark 后单独训练 1.3M Engram，MAL 为 4.44，接近原模型的 4.45。下面用固定前缀拆分 backbone 与 head 的变化。
 
 <details class="dspark-temperature" open markdown="1">
 <summary>Temperature = 0</summary>
@@ -1769,7 +1781,9 @@ T = 1 时，probabilistic draft 相对 greedy 的 MAL 在 GSM8K 0-shot、HumanEv
 
 <p class="dspark-subheading" id="engram-subset-gsm8k-logits">GSM8K (0-shot) 模块输出 logits 分析</p>
 
-GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 条样本作训练集对照。同一数据集内，四个模型使用相同的前缀和训练端辅助特征。模型栏中的两个数分别表示 2-gram 和 3-gram 的表大小。对每个预测位置，将 target 与 draft 的 logits 分别按 T = 1 转成概率分布，再按[式（1）](#eq-token-overlap)计算重叠度。Head 增益为修正后重叠度减去 backbone 重叠度。结果先在题内对前缀取平均，再对题目等权平均。末列 \(\tau\) 表示每轮预期接受长度（token/轮，含一个 bonus token），分别用 Backbone 或 Head 修正后七个位置的平均重叠度按[式（2）](#eq-prefix-tau)估算，先逐前缀计算，再按题平均。
+从 GSM8K 的 64 道题中取 512 个固定前缀，另取 Open PerfectBlend 的 64 条训练样本。四个模型共用各数据集的前缀和 target 特征。模型栏的两个数为每头 2-gram 和 3-gram 桶数。
+
+在 T = 1 下，按[式（1）](#eq-token-overlap)分别计算 backbone 和完整模型与 target 的分布重叠度。两者之差为 Head 增益，包含原 Markov head 的贡献。每个前缀先按[式（2）](#eq-prefix-tau)计算 \(\tau\)，再在题内平均，最后对题目等权平均。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -1821,11 +1835,13 @@ GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 
 <figcaption>Open PerfectBlend 训练集对照，step 2659。pos-1 对应首个预测 token。</figcaption>
 </figure>
 
-两组样本上，Engram-only 与 DSpark 的 backbone 重叠度在七个位置均一致。Open PerfectBlend 上，联合训练的 1.31M 表的 head 增益在七个位置都超过小表，修正后的重叠度比小表高 0.49–3.65 个百分点。GSM8K 上，大表的 head 增益仅在 pos-4 至 pos-7 超过小表，这四个位置的额外增益均未补足 backbone 的差距。与 DSpark 相比，Engram-only 在 Open PerfectBlend 七个位置的修正后重叠度均有提升（+0.86 至 +6.80 个百分点）。在 GSM8K 上，前三个位置的差值依次为 +0.03、−0.26、−0.26 个百分点，后四个位置提高了 0.90 至 1.71 个百分点。Engram-only 相对 DSpark 的估算 τ 在 Open PerfectBlend 上增加 0.47 token/轮，在 GSM8K 上增加 0.04 token/轮。
+**更大的 Head 增益可以伴随更差的最终预测。** 以 GSM8K 的第 7 位为例，联合训练时从 0.13M 扩到 1.3M，Head 增益多了 0.88 个百分点，但 backbone 重叠度低了 1.69 个百分点。最终重叠度从 75.30% 降至 74.48%。第 4 至第 6 位也有同样的现象。
+
+这种差异在训练集上方向相反。扩表后，Open PerfectBlend 固定回答的 \(\tau\) 从 4.82 升至 5.10，GSM8K 则从 5.30 降至 5.21。冻结 DSpark 后，Engram-only 在两组前缀上的增量仍相差很大（+0.47 和 +0.04）。因此，即使排除 backbone 参数变化，记忆模块在训练回答上的收益也只部分迁移到 GSM8K。
 
 <p class="dspark-subheading" id="engram-subset-regen">Open PerfectBlend (regen)</p>
 
-“1.3M (Engram-only, L1-only)” 从 DSpark (AdamW) step 2659 初始化，冻结 backbone 和 Markov，仅训练 1.3M Engram。训练使用纯 L1 loss（L1 权重 1.0，CE 权重 0），学习率为 `3e-3`，以下结果来自该实验的 step 2659 checkpoint。
+使用 Open PerfectBlend 训练集中的 prompt 在线生成新回答。L1-only 与 Engram-only 使用相同的初始化和冻结方式，L1 和 CE 权重分别为 1 和 0，学习率为 `3e-3`，评测 step 2659。
 
 <details class="dspark-temperature" open markdown="1">
 <summary>Temperature = 0</summary>
@@ -1882,7 +1898,7 @@ GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 
 
 </details>
 
-对于原 1.3M (Engram-only) 配置，在 Open PerfectBlend 的固定训练回答上，Engram-only 相比 DSpark 的首位重叠度提高 0.86 个百分点，估算 τ 增加 0.47 token/轮。在线重新生成回答时（T = 1，probabilistic draft），首位接受率提高 0.14 个百分点，实测 MAL 增加 0.09 token/轮。
+原版 Engram-only 在固定训练回答上的 \(\Delta\tau=+0.47\)，换成训练 prompt 的新回答后，实测 \(\Delta\mathrm{MAL}=+0.09\)（T = 1，概率起草）。两次评测同时改变了回答和指标，不能把 0.38 的差额直接当作过拟合损失。
 
 <p class="dspark-subheading" id="engram-subset-humaneval">HumanEval</p>
 
@@ -2162,29 +2178,31 @@ GSM8K 取 64 道题、共 512 个固定前缀，另取 Open PerfectBlend 的 64 
 
 ### 4.7 MAL vs. Rollout (1/10 Train Set, 10 Rollouts) {#mal-vs-rollout-subset}
 
-使用 Open PerfectBlend 的 1/10 prompt，每条 prompt 由 Qwen3-4B 以 T = 1 生成 10 条回答，每条轨迹训练一遍。除单独标注的 step 1596 外，均评测 step 2659。GSM8K 使用 0-shot；评测均为 top-p = 1、top-k = -1，T 表示 target 温度。
+同样使用 Open PerfectBlend 的 1/10 prompt。Qwen3-4B 以 T = 1 为每题生成 10 条回答，每条只训练一遍。默认评测 step 2659，GSM8K 使用 0-shot，top-p = 1，top-k = −1。
 
-Engram 的 baseline 部分使用 Muon，记忆模块使用 AdamW。0.65M 将 1.3M 的两阶表容量各缩小一半。Value Gate 使用 1.3M 表：联合训练学习率为 `6e-4`；Engram-only 冻结 baseline，学习率为 `3e-3`。后者额外评测接近训练指标峰值的 step 1596，两个 checkpoint 均未评测 Open PerfectBlend (regen)。
+**多次 rollout 同时改善了 DSpark 和 Engram。** 对比[固定回答实验](#engram-subset-overall)，T = 1、概率起草时，DSpark (Muon) 的平均 MAL 从 4.45 升至 4.74，1.3M 联合训练从 4.35 升至 4.82。后者提高的 0.47 中，0.29 与 baseline 的提升相同，剩余 0.18 才是两者相对差距的变化。T = 0 时也出现反转，Engram 相对 baseline 从 −0.08 变为 +0.03。
 
-DSpark (Muon, lk loss)：将 Muon baseline 的训练目标改为 lk loss。
+**联合训练。** DSpark 部分用 Muon，记忆模块用 AdamW。0.65M 将 1.3M 两阶表的桶数减半。Value Gate 使用 1.3M 表，学习率为 `6e-4`。Mixed head 的索引见[第 1.4 节](#mixed-heads)。
 
-DSpark (Muon, no pos-0 bias)：移除首位置的 Markov 修正，直接使用 backbone logits。
+**冻结 DSpark。** 以下变体使用 1.3M 表，学习率为 `3e-3`。
 
-CSTM-only：使用 1.3M 表，仅训练 CSTM 头，其余参数冻结，学习率为 `3e-3`。
+- **Value-gate-only** 训练带 Value Gate 的 Engram。另测接近训练指标峰值的 step 1596。两个 checkpoint 均未测 Open PerfectBlend (regen)。
+- **CSTM-only** 只训练 CSTM 头。
+- **Candidate-only** 只训练[候选打分网络](#candidate-conditioned-scoring)，记忆表也冻结。该变体与 mixed head 均覆盖五项基准和 MT-Bench-Zh。
 
-1.3M (mixed head)：在 1.3M (Muon + AdamW) 配置上采用 mixed head 的联合训练变体（step 2659），覆盖五个基准与 MT-Bench-Zh。
+**DSpark 对照。** lk loss 替换原训练目标。no pos-0 bias 仅移除首位的 Markov 修正，首位直接使用 backbone logits。
 
-1.3M (Candidate-only)：采用 [Candidate-Conditioned Scoring](#candidate-conditioned-scoring) 替代 Engram 的门控与 value 读出，仅训练共享打分网络，其余参数（含 1.3M Engram 表）冻结，学习率为 `3e-3`，覆盖五个基准与 MT-Bench-Zh。
-
-DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 训练设置；未评测 Open PerfectBlend (regen)。
+DFlash (Muon) 使用相同的 prompt 子集和 10 条回答的训练设置，未测 Open PerfectBlend (regen)。
 
 ![DFlash、DSpark 与 Engram 在五个数据集上的绝对 MAL（堆叠增量，T = 0 Greedy 与 T = 1 Probabilistic）](../../assets/images/qwen3-4b-dspark-ablation/rollout-mal-stacked-absolute.svg){ width="100%" }
 
-图中以 DFlash 为起点，堆叠 DSpark 和 Engram 的 MAL 增量，标注累加后的 MAL。Engram 使用 Value Gate、Engram-only 的 step 2659 权重。
+图中标注累计 MAL。Engram 对应 Value-gate-only（step 2659）。
 
 <p class="dspark-subheading" id="rollout-subset-overall">Overall</p>
 
-对上述五个测试集取等权宏平均：每个模型的 MAL 与 pos-1 至 pos-7 均为五个基准的等权平均值，条件接受率由平均后的累计值逐位相除得到。
+**增量主要体现在长前缀。** T = 1、概率起草时，Value-gate-only（step 2659）相对 DSpark (Muon) 的首位接受率只高 0.44 个百分点，连续接受 7 个 token 的比例却从 29.10% 升至 31.52%。将各列累计接受率差相加，pos-5 至 pos-7 合计贡献约 0.070 token/轮，占总增量的约六成。
+
+**单独加 Value Gate 的收益有限。** 同为 1.3M 联合训练时，加入 Value Gate 前后的 MAL 均为 4.82。冻结 DSpark 后训练带门控的 Engram 得到 4.85，这组差异还包含训练方式和学习率的变化。
 
 <details class="dspark-temperature" open markdown="1">
 <summary>Temperature = 0</summary>
@@ -2357,7 +2375,7 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 
 <p class="dspark-subheading" id="rollout-subset-regen">Open PerfectBlend (regen)</p>
 
-评测 prompt 从 Open PerfectBlend 训练集中抽取，在线重新生成回答。以下比较 DSpark (AdamW)、DSpark (Muon) 与 1.3M (Muon + AdamW)，均使用 step 2659 checkpoint。
+从 Open PerfectBlend 训练集抽取 prompt，在线生成新回答。三组均评测 step 2659。
 
 <details class="dspark-temperature" open markdown="1">
 <summary>Temperature = 0</summary>
@@ -2573,11 +2591,13 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 
 </details>
 
-**Engram 的逐位置贡献。** 对 1.3M Value Gate、Engram-only 的 step 2659 checkpoint，在 MT-Bench 上以概率采样运行（T = 1，top-p = 1，top-k = −1）。对验证实际到达的每个位置，固定同一前缀，比较开启与关闭 Engram 修正时的期望单步接受概率。图中正、负贡献均按该位置的全部到达次数取平均，两者相加得到净收益。
+**同一前缀上，Engram 改对和改错各有多少？** 在 MT-Bench 上运行 Value-gate-only（step 2659，T = 1，概率起草，无截断）。每当验证到达某一位置，就在相同前缀上分别开启和关闭 Engram，用两次分布重叠度之差衡量贡献。图中的正负两项都以该位置的总到达次数为分母。
 
 ![MT-Bench 各 draft 位置的正向贡献、负向损失与净收益](../../assets/images/qwen3-4b-dspark-ablation/mtbench-engram-position-t1.svg){ width="100%" style="max-width: 700px; display: block; margin: 0 auto;" }
 
-首位置的正向贡献为 1.67 个百分点，有害修正抵消了其中的 1.18 个百分点，净增 **0.49 个百分点**。各位置的负向损失都在 1.18～1.32 个百分点之间，后续位置的优势主要来自更大的正向贡献。末位置净增 **3.40 个百分点**，但只有 13.6% 的 block 到达这里（3,279 / 24,048）。按实际到达次数加权，七个位置的期望单步接受概率从 **70.01% 提高到 71.51%**。
+首位修正带来 1.67 个百分点的正向贡献，其中约七成被负向修正抵消，净增 0.49 个百分点。各位置的负向贡献幅度接近（1.18 至 1.32 个百分点），后续位置的净增主要来自正向贡献扩大。
+
+第 7 位净增 3.40 个百分点，但只有 13.6% 的 block 到达该位置（3,279 / 24,048）。按到达频率折算，每 100 个 block 在第 7 位直接多接受约 0.46 个 token，与首位的 0.49 个接近。首位通过后还能继续验证后六位。按实际到达次数汇总，单步期望接受率从 70.01% 升至 71.51%。
 
 <p class="dspark-subheading" id="rollout-subset-mtbench-zh">MT-Bench-Zh</p>
 
@@ -2807,9 +2827,395 @@ DFlash (Muon) 为外部对比方法，使用相同的 1/10 prompt、10 rollouts 
 
 </details>
 
-### 4.8 Markov MLA {#backbone-mla-markov-mla}
+### 4.8 Open PerfectBlend + BELLE (10 Rollouts) {#open-perfectblend-belle-rollout10}
+
+Open PerfectBlend 和 BELLE 的每条 prompt 各生成 10 条回答。DSpark 与 1.3M Markov-Engram 均评测 step 46336，top-p = 1，top-k = −1。Overall 沿用[第 4.1 节](#metrics)的五项等权平均，MT-Bench-Zh 单列。
+
+T = 1 时，Markov-Engram 相对 DSpark 的五项平均 MAL 增量在贪心起草下为 0.037 token/轮，在概率起草下为 0.156 token/轮。AIME 2024 的变化最大，MAL 增量从 −0.064 转为 +0.217 token/轮。六个数据集的 18 组对比中，仅 AIME 2024 在 T = 1、贪心起草时出现回落。
+
+<p class="dspark-subheading" id="opb-belle-overall">Overall</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="90.48% 89.87% 90.24% 90.29% 90.47% 90.60% 90.01%"} | 0.0 | 1.0 | -1 | greedy | **5.746** | 90.48% | 81.32% | 73.38% | 66.26% | 59.95% | 54.31% | 48.89% |
+| Markov-Engram (1.3M) {: data-conditional="90.92% 90.50% 90.92% 90.86% 91.32% 91.37% 91.07%"} | 0.0 | 1.0 | -1 | greedy | <u>**5.864**</u> | 90.92% | 82.28% | 74.81% | 67.97% | 62.07% | 56.72% | 51.65% |
+
+</div>
+
+<figcaption>Overall（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="82.53% 84.03% 85.84% 87.45% 88.05% 88.47% 87.98%"} | 1.0 | 1.0 | -1 | greedy | **4.855** | 82.53% | 69.34% | 59.53% | 52.06% | 45.83% | 40.55% | 35.67% |
+| Markov-Engram (1.3M) {: data-conditional="82.54% 84.32% 86.26% 87.62% 88.57% 88.59% 88.46%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.892**</u> | 82.54% | 69.60% | 60.04% | 52.61% | 46.59% | 41.28% | 36.51% |
+
+</div>
+
+<figcaption>Overall（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="88.51% 87.62% 87.20% 87.38% 87.53% 87.46% 86.99%"} | 1.0 | 1.0 | -1 | probabilistic | **5.291** | 88.51% | 77.55% | 67.62% | 59.08% | 51.71% | 45.23% | 39.35% |
+| Markov-Engram (1.3M) {: data-conditional="89.42% 88.19% 88.08% 88.52% 88.65% 88.61% 88.33%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.447**</u> | 89.42% | 78.86% | 69.45% | 61.48% | 54.50% | 48.30% | 42.66% |
+
+</div>
+
+<figcaption>Overall（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+<p class="dspark-subheading" id="opb-belle-gsm8k">GSM8K (0-shot)</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="94.10% 93.76% 92.98% 93.00% 92.48% 92.28% 91.45%"} | 0.0 | 1.0 | -1 | greedy | **6.359** | 94.10% | 88.23% | 82.04% | 76.30% | 70.56% | 65.11% | 59.55% | 77.03 | 252.23 |
+| Markov-Engram (1.3M) {: data-conditional="94.26% 93.77% 93.29% 93.19% 92.80% 92.39% 92.23%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.399**</u> | 94.26% | 88.38% | 82.46% | 76.84% | 71.31% | 65.88% | 60.77% | 77.03 | 252.23 |
+
+</div>
+
+<figcaption>GSM8K (0-shot)（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="90.53% 90.36% 90.68% 91.46% 91.03% 90.78% 90.48%"} | 1.0 | 1.0 | -1 | greedy | **5.829** | 90.53% | 81.80% | 74.17% | 67.84% | 61.75% | 56.06% | 50.72% | 77.03 | 249.65 |
+| Markov-Engram (1.3M) {: data-conditional="90.59% 90.61% 90.82% 91.43% 91.23% 90.65% 90.62%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.850**</u> | 90.59% | 82.08% | 74.55% | 68.16% | 62.18% | 56.36% | 51.08% | 77.03 | 248.52 |
+
+</div>
+
+<figcaption>GSM8K (0-shot)（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="93.69% 92.72% 92.14% 92.09% 91.15% 90.89% 90.05%"} | 1.0 | 1.0 | -1 | probabilistic | **6.175** | 93.69% | 86.87% | 80.04% | 73.71% | 67.18% | 61.06% | 54.99% | 77.03 | 249.36 |
+| Markov-Engram (1.3M) {: data-conditional="94.06% 92.96% 92.41% 92.47% 91.85% 91.69% 91.00%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**6.258**</u> | 94.06% | 87.44% | 80.80% | 74.71% | 68.63% | 62.92% | 57.26% | 77.03 | 248.84 |
+
+</div>
+
+<figcaption>GSM8K (0-shot)（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+<p class="dspark-subheading" id="opb-belle-humaneval">HumanEval</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="91.97% 89.70% 92.00% 90.98% 90.13% 91.07% 89.20%"} | 0.0 | 1.0 | -1 | greedy | **5.888** | 91.97% | 82.49% | 75.89% | 69.04% | 62.23% | 56.67% | 50.55% | 167.22 | 355.60 |
+| Markov-Engram (1.3M) {: data-conditional="91.76% 90.98% 92.49% 91.41% 91.96% 91.81% 90.81%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.017**</u> | 91.76% | 83.48% | 77.21% | 70.58% | 64.91% | 59.60% | 54.12% | 167.22 | 355.60 |
+
+</div>
+
+<figcaption>HumanEval（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="90.11% 89.04% 90.30% 90.92% 90.54% 91.12% 89.43%"} | 1.0 | 1.0 | -1 | greedy | **5.713** | 90.11% | 80.23% | 72.45% | 65.88% | 59.64% | 54.35% | 48.60% | 167.22 | 341.40 |
+| Markov-Engram (1.3M) {: data-conditional="90.03% 89.57% 91.21% 91.76% 91.61% 91.00% 90.72%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.808**</u> | 90.03% | 80.64% | 73.55% | 67.49% | 61.83% | 56.26% | 51.04% | 167.22 | 337.15 |
+
+</div>
+
+<figcaption>HumanEval（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="91.59% 90.51% 90.50% 90.08% 89.94% 89.69% 87.97%"} | 1.0 | 1.0 | -1 | probabilistic | **5.804** | 91.59% | 82.90% | 75.02% | 67.58% | 60.78% | 54.52% | 47.96% | 167.22 | 350.76 |
+| Markov-Engram (1.3M) {: data-conditional="92.44% 91.89% 91.47% 91.52% 91.29% 90.63% 89.81%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**6.028**</u> | 92.44% | 84.94% | 77.69% | 71.11% | 64.91% | 58.83% | 52.84% | 167.22 | 353.50 |
+
+</div>
+
+<figcaption>HumanEval（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+<p class="dspark-subheading" id="opb-belle-mtbench">MT-Bench</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="79.44% 77.58% 77.05% 76.90% 78.11% 78.95% 80.11%"} | 0.0 | 1.0 | -1 | greedy | **3.942** | 79.44% | 61.63% | 47.49% | 36.52% | 28.53% | 22.52% | 18.04% | 330.07 | 496.62 |
+| Markov-Engram (1.3M) {: data-conditional="80.22% 78.83% 78.41% 78.20% 79.76% 80.23% 81.59%"} | 0.0 | 1.0 | -1 | greedy | <u>**4.078**</u> | 80.22% | 63.24% | 49.59% | 38.78% | 30.93% | 24.81% | 20.25% | 330.07 | 496.62 |
+
+</div>
+
+<figcaption>MT-Bench（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="73.83% 72.47% 73.47% 75.10% 76.73% 78.47% 78.50%"} | 1.0 | 1.0 | -1 | greedy | **3.505** | 73.83% | 53.50% | 39.31% | 29.52% | 22.65% | 17.77% | 13.95% | 342.47 | 518.53 |
+| Markov-Engram (1.3M) {: data-conditional="73.82% 74.06% 74.38% 75.52% 77.62% 79.35% 79.79%"} | 1.0 | 1.0 | -1 | greedy | <u>**3.577**</u> | 73.82% | 54.67% | 40.66% | 30.71% | 23.84% | 18.91% | 15.09% | 326.46 | 495.36 |
+
+</div>
+
+<figcaption>MT-Bench（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="78.48% 76.58% 75.61% 76.31% 76.55% 77.43% 78.31%"} | 1.0 | 1.0 | -1 | probabilistic | **3.819** | 78.48% | 60.10% | 45.44% | 34.68% | 26.54% | 20.55% | 16.10% | 328.69 | 503.49 |
+| Markov-Engram (1.3M) {: data-conditional="79.77% 77.00% 75.67% 76.52% 77.64% 78.01% 79.46%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**3.895**</u> | 79.77% | 61.43% | 46.48% | 35.57% | 27.62% | 21.55% | 17.12% | 337.66 | 508.24 |
+
+</div>
+
+<figcaption>MT-Bench（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+<p class="dspark-subheading" id="opb-belle-mtbench-zh">MT-Bench-Zh</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="79.39% 78.66% 77.56% 77.69% 78.55% 79.69% 78.97%"} | 0.0 | 1.0 | -1 | greedy | **3.996** | 79.39% | 62.45% | 48.44% | 37.63% | 29.56% | 23.56% | 18.60% | 338.30 | 521.43 |
+| Markov-Engram (1.3M) {: data-conditional="80.20% 79.85% 79.28% 79.24% 80.08% 81.14% 82.85%"} | 0.0 | 1.0 | -1 | greedy | <u>**4.153**</u> | 80.20% | 64.05% | 50.77% | 40.23% | 32.22% | 26.14% | 21.66% | 338.30 | 521.43 |
+
+</div>
+
+<figcaption>MT-Bench-Zh（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="69.69% 72.15% 73.11% 73.01% 75.09% 77.31% 78.85%"} | 1.0 | 1.0 | -1 | greedy | **3.316** | 69.69% | 50.28% | 36.76% | 26.84% | 20.15% | 15.58% | 12.29% | 337.88 | 549.19 |
+| Markov-Engram (1.3M) {: data-conditional="70.71% 72.85% 75.40% 76.05% 77.39% 80.38% 79.75%"} | 1.0 | 1.0 | -1 | greedy | <u>**3.465**</u> | 70.71% | 51.51% | 38.84% | 29.54% | 22.86% | 18.38% | 14.66% | 329.12 | 526.63 |
+
+</div>
+
+<figcaption>MT-Bench-Zh（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="77.61% 76.64% 74.18% 75.01% 75.12% 76.74% 77.16%"} | 1.0 | 1.0 | -1 | probabilistic | **3.730** | 77.61% | 59.48% | 44.12% | 33.09% | 24.86% | 19.08% | 14.72% | 347.49 | 546.21 |
+| Markov-Engram (1.3M) {: data-conditional="78.97% 77.15% 76.60% 76.89% 77.11% 78.80% 79.59%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**3.893**</u> | 78.97% | 60.92% | 46.67% | 35.88% | 27.67% | 21.80% | 17.35% | 337.26 | 526.83 |
+
+</div>
+
+<figcaption>MT-Bench-Zh（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+<p class="dspark-subheading" id="opb-belle-math500">MATH-500</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="93.78% 93.52% 92.90% 92.80% 92.84% 92.34% 91.53%"} | 0.0 | 1.0 | -1 | greedy | **6.329** | 93.78% | 87.70% | 81.48% | 75.61% | 70.19% | 64.82% | 59.33% | 98.16 | 920.65 |
+| Markov-Engram (1.3M) {: data-conditional="94.37% 94.00% 93.70% 93.67% 93.54% 93.20% 92.63%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.476**</u> | 94.37% | 88.70% | 83.11% | 77.86% | 72.83% | 67.88% | 62.87% | 98.16 | 920.65 |
+
+</div>
+
+<figcaption>MATH-500（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="82.11% 85.31% 87.69% 88.89% 89.43% 89.28% 88.90%"} | 1.0 | 1.0 | -1 | greedy | **4.994** | 82.11% | 70.05% | 61.43% | 54.60% | 48.83% | 43.60% | 38.76% | 98.16 | 885.42 |
+| Markov-Engram (1.3M) {: data-conditional="82.63% 85.70% 87.84% 89.01% 89.79% 89.78% 89.35%"} | 1.0 | 1.0 | -1 | greedy | <u>**5.052**</u> | 82.63% | 70.81% | 62.20% | 55.37% | 49.72% | 44.64% | 39.88% | 98.16 | 902.53 |
+
+</div>
+
+<figcaption>MATH-500（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="91.11% 90.28% 89.64% 89.23% 89.35% 88.79% 88.37%"} | 1.0 | 1.0 | -1 | probabilistic | **5.700** | 91.11% | 82.26% | 73.73% | 65.80% | 58.79% | 52.19% | 46.12% | 98.16 | 877.90 |
+| Markov-Engram (1.3M) {: data-conditional="92.03% 90.74% 90.66% 90.62% 90.20% 90.49% 89.90%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.881**</u> | 92.03% | 83.51% | 75.71% | 68.61% | 61.88% | 56.00% | 50.34% | 98.16 | 876.72 |
+
+</div>
+
+<figcaption>MATH-500（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+<p class="dspark-subheading" id="opb-belle-aime">AIME 2024</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="93.14% 92.94% 92.45% 92.26% 92.40% 91.52% 91.23%"} | 0.0 | 1.0 | -1 | greedy | **6.212** | 93.14% | 86.56% | 80.02% | 73.83% | 68.22% | 62.44% | 56.96% | 128.93 | 2963.73 |
+| Markov-Engram (1.3M) {: data-conditional="93.97% 93.20% 93.25% 92.81% 92.85% 92.93% 92.10%"} | 0.0 | 1.0 | -1 | greedy | <u>**6.350**</u> | 93.97% | 87.58% | 81.67% | 75.80% | 70.38% | 65.40% | 60.23% | 128.93 | 2963.73 |
+
+</div>
+
+<figcaption>AIME 2024（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="76.05% 80.38% 82.24% 84.42% 85.51% 85.33% 85.02%"} | 1.0 | 1.0 | -1 | greedy | <u>**4.235**</u> | 76.05% | 61.13% | 50.28% | 42.44% | 36.29% | 30.97% | 26.33% | 128.93 | 2613.73 |
+| Markov-Engram (1.3M) {: data-conditional="75.63% 79.08% 82.33% 83.88% 85.72% 85.32% 84.32%"} | 1.0 | 1.0 | -1 | greedy | **4.171** | 75.63% | 59.81% | 49.24% | 41.30% | 35.40% | 30.20% | 25.47% | 128.93 | 2815.43 |
+
+</div>
+
+<figcaption>AIME 2024（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="87.67% 86.24% 84.47% 84.02% 84.38% 83.56% 83.43%"} | 1.0 | 1.0 | -1 | probabilistic | **4.955** | 87.67% | 75.61% | 63.86% | 53.66% | 45.28% | 37.83% | 31.56% | 128.93 | 2676.50 |
+| Markov-Engram (1.3M) {: data-conditional="88.79% 86.70% 86.50% 86.21% 86.19% 85.27% 84.72%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**5.172**</u> | 88.79% | 76.98% | 66.59% | 57.41% | 49.48% | 42.19% | 35.75% | 128.93 | 2678.60 |
+
+</div>
+
+<figcaption>AIME 2024（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+### 4.9 Markov MLA {#backbone-mla-markov-mla}
 
 DSpark 和 Backbone MLA + Markov MLA 均采用 online training，学习率为 `3e-4`，训练 1 个 epoch。
+
+T = 1、概率起草时，Markov MLA 前两列累计接受率均低于 DSpark，从第 3 位开始反超，最终每轮多接受 0.037 个 token。由于 backbone 和 Markov head 同时换成 MLA，分离 head 的贡献还需以相同训练设置的 MLA backbone 搭配原 Markov head 作对照。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -2833,9 +3239,11 @@ DSpark 和 Backbone MLA + Markov MLA 均采用 online training，学习率为 `3
 <figcaption>DSpark 与 Markov MLA 的接受率对比</figcaption>
 </figure>
 
-### 4.9 Markov GQA {#markov-gqa}
+### 4.10 Markov GQA {#markov-gqa}
 
 Markov GQA 沿用 baseline 的 5 层 GQA backbone，在 Markov head 的 `W₁` 与 `W₂` 之间加入 GQA（32 个 Q heads、8 个 KV heads）。该 GQA 的位置对应 [Fig. 1](#fig-markov-mla) 中 Markov head 的 MLA。DSpark 与 Markov GQA 均采用 online training，训练约 10 个 epoch。
+
+两个概率起草设置下，Markov GQA 在三项任务的 MAL 均低于 DSpark。最大的一次提升出现在 MT-Bench 的 T = 0.7 贪心起草（+0.100），换为同温度的概率起草则下降 0.072。新增的 attention 位于逐 token 采样路径上，这些结果不支持将它作为默认配置。
 
 <figure class="dspark-table-figure" markdown="1">
 
@@ -2903,7 +3311,7 @@ Markov GQA 沿用 baseline 的 5 层 GQA backbone，在 Markov head 的 `W₁` �
 <figcaption>DSpark 与 Markov GQA 在 MT-Bench 上的接受率</figcaption>
 </figure>
 
-### 4.10 DSpark vs. DrawSpec {#baseline-vs-drawspec}
+### 4.11 DSpark vs. DrawSpec {#baseline-vs-drawspec}
 
 DrawSpec 将五层 backbone 分为四层预计算和一层条件化，最后一层输入为 anchor + 6 states。此处使用 late-conditioning 分支的 12-state 权重，与 baseline 均训练约 1 epoch，target temperature 为 0.7。
 
@@ -2921,4 +3329,4 @@ DrawSpec 将五层 backbone 分为四层预计算和一层条件化，最后一�
 <figcaption>DSpark 与 DrawSpec 的接受率对比（T = 0.7）</figcaption>
 </figure>
 
-两组输出长度接近，DrawSpec 的 MAL 下降约 14.7%。
+DrawSpec 的差距在第二个位置就已拉开。首个 token 被接受后，第二个 token 的条件接受率为 82.5%（70.82 / 85.80），DSpark 为 89.4%（81.04 / 90.67）。按两组 MAL 折算，DrawSpec 每轮的平均耗时需缩短约 14.7%，才能在解码速度上追平 DSpark。
