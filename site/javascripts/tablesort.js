@@ -460,7 +460,110 @@ function enableTableCopy(figure) {
   }
 }
 
+// Capture values before sorting controls and drag handles modify the source tables.
+function buildMalSummary(summary) {
+  const select = summary.querySelector("select");
+  if (select.options.length) return;
+  const models = new Set();
+  const benchmarks = [];
+  const settings = new Set(Array.from(summary.querySelectorAll("[data-setting]"), b => b.dataset.setting));
+  for (let node = summary.nextElementSibling; node && !node.matches("h1,h2,h3"); node = node.nextElementSibling) {
+    if (node.matches(".dspark-subheading")) {
+      benchmarks.push({ name: node.textContent.trim(), results: new Map() });
+    }
+    if (!benchmarks.length || !node.matches("details.dspark-temperature")) continue;
+    const { results } = benchmarks.at(-1);
+    for (const table of node.querySelectorAll(".dspark-sampling table")) {
+      const labels = Array.from(table.tHead.rows[0].cells, th => th.textContent.trim());
+      for (const row of table.tBodies[0].rows) {
+        const read = key => row.cells[labels.indexOf(key)]?.textContent.trim();
+        const model = read("模型");
+        const setting = Number(read("T")) + "-" + read("Draft 采样");
+        if (!model || !settings.has(setting)) continue;
+        models.add(model);
+        if (!results.has(setting)) results.set(setting, new Map());
+        results.get(setting).set(model, {
+          MAL: parseMetric(read("MAL")),
+          "MALᵣ": parseMetric(read("MALᵣ")),
+          target: table.closest("figure") || table,
+        });
+      }
+    }
+  }
+  if (models.size < 2) return;
+  for (const model of models) select.add(new Option(model, model));
+  if (models.has(summary.dataset.baseline)) select.value = summary.dataset.baseline;
+
+  const table = summary.querySelector("table");
+  function render() {
+    const setting = summary.querySelector('[data-setting][aria-pressed="true"]').dataset.setting;
+    const metric = summary.querySelector('[data-metric][aria-pressed="true"]').dataset.metric;
+    const columns = [select.value, ...Array.from(models).filter(name => name !== select.value)];
+    const head = table.tHead.rows[0];
+    head.replaceChildren();
+    for (const name of ["评测集", ...columns]) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = name;
+      head.append(th);
+    }
+    const body = table.tBodies[0];
+    body.replaceChildren();
+    for (const { name, results } of benchmarks) {
+      const row = body.insertRow();
+      const label = document.createElement("th");
+      label.scope = "row";
+      label.textContent = name;
+      row.append(label);
+      const records = results.get(setting);
+      const values = columns.map(model => records?.get(model)?.[metric]);
+      const base = values[0];
+      const best = Math.max(...values.filter(Number.isFinite));
+      values.forEach((value, i) => {
+        const cell = row.insertCell();
+        if (!Number.isFinite(value)) {
+          cell.textContent = "—";
+          return;
+        }
+        if (value === best) cell.classList.add("mal-best");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = value.toFixed(3);
+        if (i > 0 && base > 0) {
+          const delta = 100 * (value - base) / base;
+          const change = document.createElement("span");
+          change.textContent = (delta > 0 ? "+" : "") + delta.toFixed(2) + "%";
+          button.append(change);
+          cell.style.setProperty("--mal-tint", Math.min(42, 5 * Math.abs(delta)) + "%");
+          if (delta < 0) cell.classList.add("mal-loss");
+        }
+        button.title = name + " · " + columns[i] + " · " + metric + " " + value.toFixed(3) + " · 查看原表";
+        button.addEventListener("click", () => {
+          const { target } = records.get(columns[i]);
+          target.closest("details").open = true;
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: "center" });
+        });
+        cell.append(button);
+      });
+    }
+  }
+  select.addEventListener("change", render);
+  summary.querySelectorAll(".mal-controls button").forEach(button => {
+    button.addEventListener("click", () => {
+      for (const peer of button.parentElement.querySelectorAll("button")) {
+        peer.setAttribute("aria-pressed", String(peer === button));
+      }
+      render();
+    });
+  });
+  render();
+  summary.hidden = false;
+}
+
 document$.subscribe(() => {
+  document.querySelectorAll(".mal-summary").forEach(buildMalSummary);
   document.querySelectorAll("figure.dspark-table-figure > figcaption").forEach((caption, index) => {
     let label = caption.querySelector(".table-caption-number");
     if (!label) {

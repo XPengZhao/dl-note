@@ -822,3 +822,117 @@ p:has(+ .arithmatex) {
 .md-content .md-typeset .dspark-subheading {
   letter-spacing: -.01em;
 }
+
+.md-typeset .mal-summary {
+  margin-block: 1.4em;
+}
+
+.mal-controls, .mal-controls label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65em;
+}
+
+.mal-controls {
+  margin-bottom: .9em;
+  font-size: .85em;
+}
+
+.mal-controls label {
+  margin: 0;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.mal-controls select {
+  max-width: 100%;
+  padding: .45em .6em;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: .35rem;
+  background: var(--md-default-bg-color);
+  color: inherit;
+  cursor: pointer;
+  appearance: auto;
+}
+
+.mal-controls .position-rate-switch {
+  margin: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.mal-scroll {
+  overflow-x: auto;
+}
+
+.md-typeset .mal-heatmap {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: .88em;
+  font-variant-numeric: tabular-nums;
+}
+
+.mal-heatmap th, .mal-heatmap td {
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+  text-align: center;
+  padding: 0;
+}
+
+.mal-heatmap th {
+  padding: .45em .65em;
+  line-height: 1.35;
+}
+
+.mal-heatmap th:first-child {
+  text-align: left;
+}
+
+.mal-heatmap tbody tr:not(:first-child) th {
+  font-weight: 400;
+}
+
+.mal-heatmap thead th,
+.mal-heatmap tbody tr:first-child th,
+.mal-heatmap .mal-best {
+  font-weight: 700;
+}
+
+.mal-heatmap tbody tr:first-child {
+  border-bottom: 1px solid var(--md-default-fg-color--light);
+}
+
+.mal-heatmap td {
+  background: color-mix(in srgb, #10ae80 var(--mal-tint, 0%), transparent);
+}
+
+.mal-heatmap td.mal-loss {
+  background: color-mix(in srgb, #ed5149 max(14%, var(--mal-tint)), transparent);
+}
+
+.mal-heatmap button {
+  width: 100%;
+  padding: .5em .75em;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mal-heatmap button span {
+  display: inline-block;
+  margin-left: .85em;
+  min-width: 5.5ch;
+  text-align: right;
+}
+
+.mal-heatmap button:is(:hover, :focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.mal-summary small {
+  display: block;
+  margin-top: .65em;
+  color: color-mix(in srgb, currentColor 80%, transparent);
+}
