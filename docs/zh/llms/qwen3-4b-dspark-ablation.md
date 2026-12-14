@@ -2829,9 +2829,11 @@ DFlash (Muon) 使用相同的 prompt 子集和 10 条回答的训练设置，未
 
 ### 4.8 Open PerfectBlend + BELLE (10 Rollouts) {#open-perfectblend-belle-rollout10}
 
-Open PerfectBlend 和 BELLE 的每条 prompt 各生成 10 条回答。DSpark 与 1.3M Markov-Engram 均评测 step 46336，top-p = 1，top-k = −1。Overall 沿用[第 4.1 节](#metrics)的五项等权平均，MT-Bench-Zh 单列。
+Open PerfectBlend 和 BELLE 的每条 prompt 各生成 10 条回答。DSpark 与 1.3M Markov-Engram 均评测 step 46336，top-p = 1，top-k = −1。Overall 沿用[第 4.1 节](#metrics)的五项等权平均，MT-Bench-Zh 和 BELLE 测试集单列。
 
-T = 1 时，Markov-Engram 相对 DSpark 的五项平均 MAL 增量在贪心起草下为 0.037 token/轮，在概率起草下为 0.156 token/轮。AIME 2024 的变化最大，MAL 增量从 −0.064 转为 +0.217 token/轮。六个数据集的 18 组对比中，仅 AIME 2024 在 T = 1、贪心起草时出现回落。
+T = 1 时，Markov-Engram 相对 DSpark 的五项平均 MAL 增量在贪心起草下为 0.037 token/轮，在概率起草下为 0.156 token/轮。AIME 2024 的变化最大，MAL 增量从 −0.064 转为 +0.217 token/轮。七个数据集的 21 组对比中，仅 AIME 2024 在 T = 1、贪心起草时出现回落。
+
+BELLE 上，T = 0 贪心起草和 T = 1 概率起草的 MAL 增量接近（+0.272 和 +0.275）。两种设置下，连续接受 7 个 token 的轮次占比均提高约 4.6 个百分点。
 
 <p class="dspark-subheading" id="opb-belle-overall">Overall</p>
 
@@ -3099,6 +3101,60 @@ T = 1 时，Markov-Engram 相对 DSpark 的五项平均 MAL 增量在贪心起�
 </div>
 
 <figcaption>MT-Bench-Zh（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+</figure>
+
+</details>
+
+<p class="dspark-subheading" id="opb-belle-test">BELLE</p>
+
+<details class="dspark-temperature" open markdown="1">
+<summary>Temperature = 0</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="79.69% 78.88% 77.83% 77.29% 77.25% 77.83% 76.85%"} | 0.0 | 1.0 | -1 | greedy | **3.987** | 79.69% | 62.86% | 48.92% | 37.81% | 29.21% | 22.73% | 17.47% | 87.18 | 557.31 |
+| Markov-Engram (1.3M) {: data-conditional="81.20% 80.86% 80.53% 80.25% 80.41% 80.65% 80.41%"} | 0.0 | 1.0 | -1 | greedy | <u>**4.259**</u> | 81.20% | 65.65% | 52.87% | 42.42% | 34.12% | 27.51% | 22.12% | 87.18 | 557.31 |
+
+</div>
+
+<figcaption>BELLE（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+</figure>
+
+</details>
+
+<details class="dspark-temperature" markdown="1">
+<summary>Temperature = 1</summary>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="70.95% 72.50% 72.49% 72.83% 73.87% 74.51% 74.40%"} | 1.0 | 1.0 | -1 | greedy | **3.330** | 70.95% | 51.44% | 37.29% | 27.16% | 20.06% | 14.95% | 11.12% | 87.18 | 559.31 |
+| Markov-Engram (1.3M) {: data-conditional="71.78% 74.04% 74.45% 75.19% 76.13% 76.87% 77.06%"} | 1.0 | 1.0 | -1 | greedy | <u>**3.477**</u> | 71.78% | 53.15% | 39.57% | 29.75% | 22.65% | 17.41% | 13.42% | 87.18 | 555.99 |
+
+</div>
+
+<figcaption>BELLE（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+</figure>
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling" markdown="1">
+
+| 模型 | T | Top-p | Top-k | Draft 采样 | **MAL** | pos-1 | pos-2 | pos-3 | pos-4 | pos-5 | pos-6 | pos-7 | MIT | MOT |
+| --- | :---: | ---: | ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DSpark {: data-conditional="78.53% 77.03% 75.24% 74.39% 74.38% 74.09% 74.11%"} | 1.0 | 1.0 | -1 | probabilistic | **3.761** | 78.53% | 60.49% | 45.52% | 33.86% | 25.19% | 18.66% | 13.83% | 87.18 | 561.64 |
+| Markov-Engram (1.3M) {: data-conditional="79.93% 78.86% 78.48% 78.26% 78.21% 78.32% 77.74%"} | 1.0 | 1.0 | -1 | probabilistic | <u>**4.036**</u> | 79.93% | 63.03% | 49.47% | 38.71% | 30.28% | 23.71% | 18.44% | 87.18 | 560.91 |
+
+</div>
+
+<figcaption>BELLE（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
 </figure>
 
 </details>
