@@ -474,11 +474,12 @@ function buildMalSummary(summary) {
     if (!benchmarks.length || !node.matches("details.dspark-temperature")) continue;
     const { results } = benchmarks.at(-1);
     for (const table of node.querySelectorAll(".dspark-sampling table")) {
-      const labels = Array.from(table.tHead.rows[0].cells, th => th.textContent.trim());
+      // cjk-spacing.js replaces spaces between Latin and Chinese text with U+200B.
+      const labels = Array.from(table.tHead.rows[0].cells, th => th.textContent.replace(/[\s\u200b]/g, ""));
       for (const row of table.tBodies[0].rows) {
         const read = key => row.cells[labels.indexOf(key)]?.textContent.trim();
         const model = read("模型");
-        const setting = Number(read("T")) + "-" + read("Draft 采样");
+        const setting = Number(read("T")) + "-" + read("Draft采样");
         if (!model || !settings.has(setting)) continue;
         models.add(model);
         if (!results.has(setting)) results.set(setting, new Map());
@@ -495,10 +496,75 @@ function buildMalSummary(summary) {
   if (models.has(summary.dataset.baseline)) select.value = summary.dataset.baseline;
 
   const table = summary.querySelector("table");
+  const digits = Number(summary.dataset.digits || 3);
+  const toggle = summary.querySelector(".mal-toggle");
+  const picker = summary.querySelector(".mal-picker");
+  const datasetToggle = summary.querySelector(".mal-datasets");
+  const datasetPicker = picker.cloneNode(true);
+  picker.after(datasetPicker);
+  datasetPicker.querySelector(".mal-options").setAttribute("aria-label", "选择评测集");
+  datasetPicker.querySelector('[data-action="reset"]').remove();
+
+  function updateCount(button, selected, total) {
+    button.querySelector("span").textContent = selected;
+    button.title = "已选 " + selected + " / " + total;
+  }
+
+  function setupPicker(button, panel, id, names, defaults, reset) {
+    button.append(document.createElement("span"));
+    const options = panel.querySelector(".mal-options");
+    const inputs = new Map();
+    panel.id = summary.id + "-" + id;
+    button.setAttribute("aria-controls", panel.id);
+    button.addEventListener("click", () => {
+      for (const [control, content] of [[toggle, picker], [datasetToggle, datasetPicker]]) {
+        content.hidden = control !== button || !content.hidden;
+        control.setAttribute("aria-expanded", String(!content.hidden));
+      }
+    });
+    for (const name of names) {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = defaults.has(name);
+      inputs.set(name, box);
+      label.append(box, name);
+      options.append(label);
+    }
+    options.addEventListener("change", render);
+    panel.querySelectorAll("[data-action]").forEach(actionButton => {
+      actionButton.addEventListener("click", () => {
+        const action = actionButton.dataset.action;
+        if (action === "reset") reset();
+        for (const [name, box] of inputs) {
+          box.checked = action === "all" || (action === "reset" && defaults.has(name));
+        }
+        render();
+      });
+    });
+    return inputs;
+  }
+
+  const baseline = select.value;
+  let previous = baseline;
+  const defaults = new Set(summary.dataset.compare?.split("|") ?? models);
+  const boxes = setupPicker(toggle, picker, "methods", models, defaults, () => {
+    select.value = baseline;
+  });
+  const names = new Set(benchmarks.map(item => item.name));
+  const datasets = setupPicker(datasetToggle, datasetPicker, "datasets", names, names);
+
   function render() {
     const setting = summary.querySelector('[data-setting][aria-pressed="true"]').dataset.setting;
-    const metric = summary.querySelector('[data-metric][aria-pressed="true"]').dataset.metric;
-    const columns = [select.value, ...Array.from(models).filter(name => name !== select.value)];
+    const metric = summary.querySelector('[data-metric][aria-pressed="true"]')?.dataset.metric ?? "MAL";
+    previous = select.value;
+    const columns = [select.value];
+    for (const [model, box] of boxes) {
+      box.disabled = model === select.value;
+      if (box.disabled) box.checked = true;
+      else if (box.checked) columns.push(model);
+    }
+    updateCount(toggle, columns.length - 1, models.size - 1);
     const head = table.tHead.rows[0];
     head.replaceChildren();
     for (const name of ["评测集", ...columns]) {
@@ -509,11 +575,19 @@ function buildMalSummary(summary) {
     }
     const body = table.tBodies[0];
     body.replaceChildren();
-    for (const { name, results } of benchmarks) {
+    const visible = benchmarks.filter(item => datasets.get(item.name).checked);
+    updateCount(datasetToggle, visible.length, benchmarks.length);
+    if (!visible.length) {
+      const empty = body.insertRow().insertCell();
+      empty.colSpan = columns.length + 1;
+      empty.textContent = "请在「评测集」中勾选要显示的行。";
+    }
+    for (const { name, results } of visible) {
       const row = body.insertRow();
       const label = document.createElement("th");
       label.scope = "row";
       label.textContent = name;
+      if (name === "Overall") row.classList.add("mal-overall");
       row.append(label);
       const records = results.get(setting);
       const values = columns.map(model => records?.get(model)?.[metric]);
@@ -528,7 +602,7 @@ function buildMalSummary(summary) {
         if (value === best) cell.classList.add("mal-best");
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = value.toFixed(3);
+        button.textContent = value.toFixed(digits);
         if (i > 0 && base > 0) {
           const delta = 100 * (value - base) / base;
           const change = document.createElement("span");
@@ -537,7 +611,7 @@ function buildMalSummary(summary) {
           cell.style.setProperty("--mal-tint", Math.min(42, 5 * Math.abs(delta)) + "%");
           if (delta < 0) cell.classList.add("mal-loss");
         }
-        button.title = name + " · " + columns[i] + " · " + metric + " " + value.toFixed(3) + " · 查看原表";
+        button.title = name + " · " + columns[i] + " · " + metric + " " + value.toFixed(digits) + " · 查看原表";
         button.addEventListener("click", () => {
           const { target } = records.get(columns[i]);
           target.closest("details").open = true;
@@ -549,8 +623,12 @@ function buildMalSummary(summary) {
       });
     }
   }
-  select.addEventListener("change", render);
-  summary.querySelectorAll(".mal-controls button").forEach(button => {
+  // Swap the baseline with a selected method, keeping the number of columns stable.
+  select.addEventListener("change", () => {
+    boxes.get(previous).checked = boxes.get(select.value).checked;
+    render();
+  });
+  summary.querySelectorAll(".mal-controls .position-rate-switch button").forEach(button => {
     button.addEventListener("click", () => {
       for (const peer of button.parentElement.querySelectorAll("button")) {
         peer.setAttribute("aria-pressed", String(peer === button));

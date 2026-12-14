@@ -2198,6 +2198,31 @@ DFlash (Muon) 使用相同的 prompt 子集和 10 条回答的训练设置，未
 
 图中标注累计 MAL。Engram 对应 Value-gate-only（step 2659）。
 
+<div class="mal-summary" id="rollout-subset-mal" data-baseline="DSpark (Muon)" data-compare="DFlash (Muon)|1.3M (Value-gate-only, step 2659)" data-digits="2" hidden>
+  <div class="mal-controls">
+    <label>Baseline <select aria-label="基准模型"></select></label>
+    <button type="button" class="mal-toggle" aria-expanded="false">对比方法</button>
+    <button type="button" class="mal-toggle mal-datasets" aria-expanded="false">评测集</button>
+    <div class="position-rate-switch" role="group" aria-label="采样设置">
+      <button type="button" data-setting="0-greedy" aria-pressed="true">T = 0 Greedy</button>
+      <button type="button" data-setting="1-probabilistic" aria-pressed="false">T = 1 Probabilistic</button>
+    </div>
+  </div>
+  <div class="mal-picker" hidden>
+    <button type="button" data-action="all">全选</button>
+    <button type="button" data-action="none">清空</button>
+    <button type="button" data-action="reset">恢复默认</button>
+    <div class="mal-options" role="group" aria-label="选择对比方法"></div>
+  </div>
+  <div class="mal-scroll">
+    <table class="mal-heatmap" aria-label="各模型的接受长度及相对基准的变化">
+      <thead><tr></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <small>Overall 始终按原文五项基准计算。首个模型为基准。绿色表示提升，红色表示下降，粗体标出每行最高值。点击数值查看原表。</small>
+</div>
+
 <p class="dspark-subheading" id="rollout-subset-overall">Overall</p>
 
 **增量主要体现在长前缀。** T = 1、概率起草时，Value-gate-only（step 2659）相对 DSpark (Muon) 的首位接受率只高 0.44 个百分点，连续接受 7 个 token 的比例却从 29.10% 升至 31.52%。将各列累计接受率差相加，pos-5 至 pos-7 合计贡献约 0.070 token/轮，占总增量的约六成。
@@ -2840,6 +2865,8 @@ T = 1 时，起草方式对 AIME 2024 的影响最大。按验证轮统计，Eng
 <div class="mal-summary" id="opb-belle-mal" data-baseline="DSpark" hidden>
   <div class="mal-controls">
     <label>Baseline <select aria-label="基准模型"></select></label>
+    <button type="button" class="mal-toggle" aria-expanded="false">对比方法</button>
+    <button type="button" class="mal-toggle mal-datasets" aria-expanded="false">评测集</button>
     <div class="position-rate-switch" role="group" aria-label="采样设置">
       <button type="button" data-setting="0-greedy" aria-pressed="true">T = 0 Greedy</button>
       <button type="button" data-setting="1-probabilistic" aria-pressed="false">T = 1 Probabilistic</button>
@@ -2849,13 +2876,19 @@ T = 1 时，起草方式对 AIME 2024 的影响最大。按验证轮统计，Eng
       <button type="button" data-metric="MALᵣ" aria-pressed="false" title="按请求等权">MALᵣ</button>
     </div>
   </div>
+  <div class="mal-picker" hidden>
+    <button type="button" data-action="all">全选</button>
+    <button type="button" data-action="none">清空</button>
+    <button type="button" data-action="reset">恢复默认</button>
+    <div class="mal-options" role="group" aria-label="选择对比方法"></div>
+  </div>
   <div class="mal-scroll">
     <table class="mal-heatmap" aria-label="各模型的接受长度及相对基准的变化">
       <thead><tr></tr></thead>
       <tbody></tbody>
     </table>
   </div>
-  <small>首个模型为基准。绿色表示提升，红色表示下降，粗体标出每行最高值。点击数值查看原表。</small>
+  <small>Overall 始终按原文五项基准计算。首个模型为基准。绿色表示提升，红色表示下降，粗体标出每行最高值。点击数值查看原表。</small>
 </div>
 
 <p class="dspark-subheading" id="opb-belle-overall">Overall</p>

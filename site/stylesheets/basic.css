@@ -764,8 +764,11 @@ p:has(+ .arithmatex) {
 }
 
 /* Compact columns for DSpark position-by-position result tables. */
-.md-typeset .dspark-compact table:not([class]) {
+.md-typeset .dspark-compact table:not([class]),
+.md-typeset .mal-heatmap {
   width: 100%;
+  font-size: .64rem;
+  line-height: 1.6;
   font-variant-numeric: tabular-nums;
 }
 
@@ -824,42 +827,155 @@ p:has(+ .arithmatex) {
 }
 
 .md-typeset .mal-summary {
+  --mal-blue: #385675;
+  --mal-soft: #e7eff8;
+  --mal-border: #d6e0eb;
+  --mal-panel: #f5f8fb;
+  --mal-text: #425972;
+  container-type: inline-size;
   margin-block: 1.4em;
 }
 
-.mal-controls, .mal-controls label {
+[data-md-color-scheme="slate"] .mal-summary {
+  --mal-blue: #45688c;
+  --mal-soft: #34465e;
+  --mal-border: #495a70;
+  --mal-panel: #252f40;
+  --mal-text: #d9e6f6;
+}
+
+.mal-controls, .mal-picker {
+  margin-bottom: .75em;
+  padding: .65em;
+  border: 1px solid var(--mal-border);
+  border-radius: .5rem;
+  background: var(--mal-panel);
+  color: var(--mal-text);
+  font-size: .66rem;
+}
+
+.mal-controls, .mal-controls label, .mal-toggle {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: .65em;
+  gap: .55em;
 }
 
 .mal-controls {
-  margin-bottom: .9em;
-  font-size: .85em;
+  flex-wrap: wrap;
 }
 
 .mal-controls label {
+  position: relative;
+  flex: 1 1 17em;
+  min-width: 0;
   margin: 0;
+  padding-left: .3em;
   font-weight: 600;
-  max-width: 100%;
+}
+
+.mal-controls select, .mal-toggle, .mal-controls .position-rate-switch {
+  min-height: 2.45em;
+  border-radius: .32rem;
 }
 
 .mal-controls select {
-  max-width: 100%;
-  padding: .45em .6em;
-  border: 1px solid var(--md-default-fg-color--lighter);
-  border-radius: .35rem;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  padding: 0 2.1em 0 .75em;
+  border: 1px solid var(--mal-border);
   background: var(--md-default-bg-color);
-  color: inherit;
+  color: var(--md-default-fg-color);
+  font: inherit;
+  text-overflow: ellipsis;
   cursor: pointer;
-  appearance: auto;
+}
+
+.mal-controls label::after, .mal-toggle::after {
+  content: "";
+  width: .46em;
+  height: .46em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-.1em) rotate(45deg);
+  pointer-events: none;
+}
+
+.mal-controls label::after {
+  position: absolute;
+  right: .9em;
+}
+
+.mal-toggle {
+  justify-content: center;
+  padding: 0 .85em;
+  color: inherit;
+  font-weight: 600;
+  background: var(--mal-soft);
+  cursor: pointer;
+}
+
+.mal-toggle span {
+  padding: 0 .5em;
+  min-width: 1.65em;
+  border-radius: 1em;
+  background: var(--md-default-bg-color);
+  color: var(--mal-text);
+  font-size: .88em;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+
+.mal-toggle[aria-expanded="true"]::after {
+  transform: translateY(.12em) rotate(225deg);
 }
 
 .mal-controls .position-rate-switch {
   margin: 0;
-  flex-wrap: wrap;
-  max-width: 100%;
+  padding: 3px;
+  background: var(--mal-soft);
+}
+
+.mal-controls .position-rate-switch button {
+  padding: .22em .75em;
+  color: inherit;
+  border-radius: .24rem;
+}
+
+.mal-controls button:hover, .mal-options label:hover, .mal-picker button:hover {
+  background: color-mix(in srgb, var(--mal-blue) 15%, var(--mal-panel));
+}
+
+.mal-controls .position-rate-switch button[aria-pressed="true"],
+.mal-controls .mal-toggle[aria-expanded="true"] {
+  background: var(--mal-blue);
+  color: white;
+}
+
+.mal-summary :is(button, select, input):focus-visible {
+  outline: 2px solid var(--md-typeset-a-color);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mal-controls button, .mal-picker label {
+    transition: background-color .15s, color .15s;
+  }
+}
+
+@container (max-width: 560px) {
+  .mal-controls label, .mal-controls .position-rate-switch {
+    flex: 1 1 100%;
+  }
+
+  .mal-controls button {
+    flex: 1;
+    white-space: nowrap;
+  }
+
+  .mal-controls .position-rate-switch button {
+    padding-inline: .35em;
+  }
 }
 
 .mal-scroll {
@@ -867,11 +983,8 @@ p:has(+ .arithmatex) {
 }
 
 .md-typeset .mal-heatmap {
-  width: 100%;
   border-collapse: collapse;
   white-space: nowrap;
-  font-size: .88em;
-  font-variant-numeric: tabular-nums;
 }
 
 .mal-heatmap th, .mal-heatmap td {
@@ -881,25 +994,24 @@ p:has(+ .arithmatex) {
 }
 
 .mal-heatmap th {
-  padding: .45em .65em;
-  line-height: 1.35;
+  padding: .5em .65em;
 }
 
 .mal-heatmap th:first-child {
   text-align: left;
 }
 
-.mal-heatmap tbody tr:not(:first-child) th {
+.mal-heatmap tbody th {
   font-weight: 400;
 }
 
 .mal-heatmap thead th,
-.mal-heatmap tbody tr:first-child th,
+.mal-heatmap tbody .mal-overall th,
 .mal-heatmap .mal-best {
   font-weight: 700;
 }
 
-.mal-heatmap tbody tr:first-child {
+.mal-heatmap tbody .mal-overall {
   border-bottom: 1px solid var(--md-default-fg-color--light);
 }
 
@@ -935,4 +1047,58 @@ p:has(+ .arithmatex) {
   display: block;
   margin-top: .65em;
   color: color-mix(in srgb, currentColor 80%, transparent);
+}
+
+.mal-picker button {
+  padding: .3em .65em;
+  border-radius: .25rem;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+
+.mal-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19.5em), 1fr));
+  gap: .3em .5em;
+  margin-top: .45em;
+}
+
+.mal-options label {
+  display: flex;
+  align-items: center;
+  gap: .55em;
+  margin: 0;
+  padding: .4em .65em;
+  border-radius: .3rem;
+  cursor: pointer;
+}
+
+.mal-options label:has(:checked) {
+  background: var(--mal-soft);
+  color: var(--mal-text);
+}
+
+.mal-options input {
+  appearance: auto;
+  accent-color: var(--mal-blue);
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+.mal-options label:has(:disabled) {
+  opacity: .65;
+  cursor: default;
+}
+
+.mal-heatmap th {
+  white-space: normal;
+  min-width: 8em;
+}
+
+.mal-heatmap th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--md-default-bg-color);
 }
