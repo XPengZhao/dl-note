@@ -834,6 +834,9 @@ p:has(+ .arithmatex) {
   --mal-text: #425972;
   container-type: inline-size;
   margin-block: 1.4em;
+  border: 1px solid var(--mal-border);
+  border-radius: .5rem;
+  overflow: hidden;
 }
 
 [data-md-color-scheme="slate"] .mal-summary {
@@ -845,10 +848,8 @@ p:has(+ .arithmatex) {
 }
 
 .mal-controls, .mal-picker {
-  margin-bottom: .75em;
   padding: .65em;
-  border: 1px solid var(--mal-border);
-  border-radius: .5rem;
+  border-bottom: 1px solid var(--mal-border);
   background: var(--mal-panel);
   color: var(--mal-text);
   font-size: .66rem;
@@ -997,8 +998,13 @@ p:has(+ .arithmatex) {
   padding: .5em .65em;
 }
 
-.mal-heatmap th:first-child {
-  text-align: left;
+.mal-heatmap thead th {
+  background: color-mix(in srgb, var(--mal-panel) 60%, var(--md-default-bg-color));
+  border-bottom-color: var(--mal-border);
+}
+
+.mal-heatmap tbody tr:last-child > * {
+  border-bottom: none;
 }
 
 .mal-heatmap tbody th {
@@ -1019,7 +1025,12 @@ p:has(+ .arithmatex) {
   background: color-mix(in srgb, #10ae80 var(--mal-tint, 0%), transparent);
 }
 
+.mal-heatmap td.mal-gain {
+  --mal-delta: #07543e;
+}
+
 .mal-heatmap td.mal-loss {
+  --mal-delta: #85221e;
   background: color-mix(in srgb, #ed5149 max(14%, var(--mal-tint)), transparent);
 }
 
@@ -1033,20 +1044,19 @@ p:has(+ .arithmatex) {
 
 .mal-heatmap button span {
   display: inline-block;
-  margin-left: .85em;
-  min-width: 5.5ch;
-  text-align: right;
+  margin-left: .45em;
+  font-size: .9em;
+  font-weight: 400;
+  color: var(--mal-delta, #606976);
 }
+
+[data-md-color-scheme="slate"] .mal-heatmap td { --mal-delta: #c2cbd6; }
+[data-md-color-scheme="slate"] .mal-heatmap td.mal-gain { --mal-delta: #afffe2; }
+[data-md-color-scheme="slate"] .mal-heatmap td.mal-loss { --mal-delta: #ffdedb; }
 
 .mal-heatmap button:is(:hover, :focus-visible) {
   outline: 2px solid currentColor;
   outline-offset: -2px;
-}
-
-.mal-summary small {
-  display: block;
-  margin-top: .65em;
-  color: color-mix(in srgb, currentColor 80%, transparent);
 }
 
 .mal-picker button {
@@ -1100,5 +1110,10 @@ p:has(+ .arithmatex) {
 .mal-heatmap th:first-child {
   position: sticky;
   left: 0;
+  text-align: left;
+  padding-inline-start: .63rem;
+}
+
+.mal-heatmap tbody th:first-child {
   background: var(--md-default-bg-color);
 }

@@ -2051,7 +2051,7 @@ g_B=\sigma\!\left(\frac{q_B^\top k_B}{\sqrt{256}}\right),\qquad
 <p class="dspark-subheading" id="_6">测试数据集</p>
 
 <ul>
-<li><strong>GSM8K</strong>：1,319 道小学数学测试题。提示为 <code>Question: …</code> 和 <code>Answer:</code>。5-shot 在此基础上加入训练集前五题及完整解答，0-shot 不加示例。<a href="https://github.com/openai/grade-school-math">数据集</a></li>
+<li><strong>GSM8K</strong>：1,319 道小学数学测试题。提示为 <code>Question: …</code> 和 <code>Answer:</code>。本文默认采用 0-shot，不加示例。加入训练集前五题及完整解答时，标为 GSM8K (5-shot)。<a href="https://github.com/openai/grade-school-math">数据集</a></li>
 <li><strong>HumanEval</strong>：164 道 Python 函数补全题。<a href="https://github.com/openai/human-eval">数据集</a></li>
 <li><strong>MT-Bench</strong>：80 组双轮对话，第二轮保留首轮问答作为上下文。<a href="https://arxiv.org/abs/2306.05685">论文</a></li>
 <li><strong>MT-Bench-Zh</strong>：MT-Bench 的中文版本，同样为双轮对话评测。</li>
@@ -2079,10 +2079,10 @@ a_i
 =1+\sum_{i=1}^{7}S_i.
 \]</div>
 <p>因此，两个模型的 MAL 差值可以按列相减后求和。后续列也包含前面各步的影响。要判断哪一步的预测改善，需比较条件接受率。</p>
-<p><strong>汇总口径。</strong> Overall 对 GSM8K（0-shot）、HumanEval、MT-Bench、MATH-500 和 AIME 2024 等权平均。先分别平均 MAL 和各列 <span class="arithmatex">\(S_i\)</span>，再用相邻两列的均值计算条件接受率。MIT、MOT 为成功请求的平均输入、输出 token 数，MT-Bench 合并两轮请求统计。MOL 为每题平均输出 token 数。</p>
+<p><strong>汇总口径。</strong> Overall 对 GSM8K、HumanEval、MT-Bench、MATH-500 和 AIME 2024 等权平均。先分别平均 MAL 和各列 <span class="arithmatex">\(S_i\)</span>，再用相邻两列的均值计算条件接受率。MIT、MOT 为成功请求的平均输入、输出 token 数，MT-Bench 合并两轮请求统计。MOL 为每题平均输出 token 数。</p>
 <h3 id="mal-vs-epochs">4.2 MAL vs. Epochs</h3>
 <p>每个 epoch 包含 2658 个训练 step。除 GSM8K (5-shot) 使用普通 vLLM 评测外，其余结果采用 4.1 节的批次不变设置。</p>
-<p>T = 0 时，五项基准的平均 MAL 在第 1、5、10 个 epoch 分别约为 5.10、5.68、5.77。前 5 个 epoch 已取得从第 1 到第 10 个 epoch 总增量的约 87%。第 5 个 epoch 之后，MT-Bench 仍提高 0.104，而 GSM8K（0-shot）只提高 0.038。</p>
+<p>T = 0 时，五项基准的平均 MAL 在第 1、5、10 个 epoch 分别约为 5.10、5.68、5.77。前 5 个 epoch 已取得从第 1 到第 10 个 epoch 总增量的约 87%。第 5 个 epoch 之后，MT-Bench 仍提高 0.104，而 GSM8K只提高 0.038。</p>
 <p class="dspark-subheading" id="gsm8k">GSM8K</p>
 
 <details class="dspark-temperature" open="open">
@@ -7684,7 +7684,7 @@ a_i
 <p>各模型均采用 online training。主对比使用 3 个 epoch（step 7974）的 checkpoint。0.13M Engram 和 Markov RNN 另列 1 个 epoch（step 2658）的结果。</p>
 <p>GSM8K 的 5-shot 对比只包含 DSpark 和两种训练满 3 个 epoch 的 Engram。其余设置同第 4.2 节。</p>
 <p><strong>全量训练下，扩表的收益集中在个别任务。</strong> T = 1、概率起草时，按表中数值计算，DSpark、0.13M、2.6M 的五项平均 MAL 分别为 5.024、5.080、5.082。扩表后 AIME 和 MATH-500 合计增加 0.07，GSM8K 一项就减少 0.06。若用贪心起草，扩表后 AIME 反而从 4.13 降至 3.85。</p>
-<p class="dspark-subheading" id="engram-gsm8k-0-shot">GSM8K (0-shot)</p>
+<p class="dspark-subheading" id="engram-gsm8k-0-shot">GSM8K</p>
 
 <details class="dspark-temperature" open="open">
 <summary>Temperature = 0</summary>
@@ -7816,7 +7816,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
+<figcaption>GSM8K 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 0，Greedy draft）</figcaption>
 </figure>
 </details>
 <details class="dspark-temperature">
@@ -7949,7 +7949,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
+<figcaption>GSM8K 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 1，Greedy draft）</figcaption>
 </figure>
 <figure class="dspark-table-figure">
 <div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling">
@@ -8079,7 +8079,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
+<figcaption>GSM8K 上 DSpark、Markov-Engram（0.13M、2.6M）与 Markov RNN 的接受率（均 3 epoch，T = 1，Probabilistic draft）</figcaption>
 </figure>
 </details>
 <p class="dspark-subheading" id="engram-gsm8k">GSM8K (5-shot)</p>
@@ -9921,7 +9921,7 @@ a_i
 </details>
 <p><strong>AIME 上，起草方式的影响大于扩表。</strong> 固定 0.13M、T = 1，将贪心起草改为概率起草，MAL 从 4.13 升至 4.93。首位接受率从 75.63% 升至 86.14%。若只替换首位接受率，保持贪心起草的后六位条件接受率不变，则 MAL 约为 <span class="arithmatex">\(1+(4.13-1)\times86.14/75.63=4.56\)</span>。按这个替换顺序，首位解释约 0.43，其余位置合计约 0.37。</p>
 <h3 id="mal-vs-engram-subset">4.6 MAL vs. Markov Engram (1/10 Train Set)</h3>
-<p>固定 Open PerfectBlend 的 1/10 训练集，重复使用同一批回答。各模型均评测 step 2659。GSM8K 使用 0-shot，所有评测均设 top-p = 1、top-k = −1。三种配置每头的 2-gram / 3-gram 桶数分别为 0.131M / 0.262M、1.31M / 2.62M 和 2.62M / 5.24M。</p>
+<p>固定 Open PerfectBlend 的 1/10 训练集，重复使用同一批回答。各模型均评测 step 2659。所有评测均设 top-p = 1、top-k = −1。三种配置每头的 2-gram / 3-gram 桶数分别为 0.131M / 0.262M、1.31M / 2.62M 和 2.62M / 5.24M。</p>
 <p><strong>Engram-only</strong> 从 DSpark (AdamW) step 2659 初始化，冻结 backbone 和原 Markov head，再训练 1.3M Engram 2659 步。该配置用于隔离记忆模块的作用，训练总步数多于从头联合训练。</p>
 <p><strong>Muon + AdamW</strong> 用 Muon 更新 DSpark，用 AdamW 更新 Engram。</p>
 <p class="dspark-subheading" id="engram-subset-overall">Overall</p>
@@ -10326,7 +10326,7 @@ a_i
 <figcaption>五个测试集的宏平均接受率（T = 1，Probabilistic draft）</figcaption>
 </figure>
 </details>
-<p class="dspark-subheading" id="engram-subset-gsm8k">GSM8K (0-shot)</p>
+<p class="dspark-subheading" id="engram-subset-gsm8k">GSM8K</p>
 
 <details class="dspark-temperature" open="open">
 <summary>Temperature = 0</summary>
@@ -10475,7 +10475,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上 DSpark 与 Markov-Engram 的接受率（1/10 训练集，step 2659，T = 0，Greedy draft）</figcaption>
+<figcaption>GSM8K 上 DSpark 与 Markov-Engram 的接受率（1/10 训练集，step 2659，T = 0，Greedy draft）</figcaption>
 </figure>
 </details>
 <details class="dspark-temperature">
@@ -10625,7 +10625,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上 DSpark 与 Markov-Engram 的接受率（1/10 训练集，step 2659，T = 1，Greedy draft）</figcaption>
+<figcaption>GSM8K 上 DSpark 与 Markov-Engram 的接受率（1/10 训练集，step 2659，T = 1，Greedy draft）</figcaption>
 </figure>
 <figure class="dspark-table-figure">
 <div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling">
@@ -10772,10 +10772,10 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上 DSpark 与 Markov-Engram 的接受率（1/10 训练集，step 2659，T = 1，Probabilistic draft）</figcaption>
+<figcaption>GSM8K 上 DSpark 与 Markov-Engram 的接受率（1/10 训练集，step 2659，T = 1，Probabilistic draft）</figcaption>
 </figure>
 </details>
-<p class="dspark-subheading" id="engram-subset-gsm8k-logits">GSM8K (0-shot) 模块输出 logits 分析</p>
+<p class="dspark-subheading" id="engram-subset-gsm8k-logits">GSM8K 模块输出 logits 分析</p>
 
 <p>从 GSM8K 的 64 道题中取 512 个固定前缀，另取 Open PerfectBlend 的 64 条训练样本。四个模型共用各数据集的前缀和 target 特征。模型栏的两个数为每头 2-gram 和 3-gram 桶数。</p>
 <p>在 T = 1 下，按<a href="#eq-token-overlap">式（1）</a>分别计算 backbone 和完整模型与 target 的分布重叠度。两者之差为 Head 增益，包含原 Markov head 的贡献。每个前缀先按<a href="#eq-prefix-tau">式（2）</a>计算 <span class="arithmatex">\(\tau\)</span>，再在题内平均，最后对题目等权平均。</p>
@@ -10944,7 +10944,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K（0-shot），step 2659。pos-1 对应首个预测 token。</figcaption>
+<figcaption>GSM8K，step 2659。pos-1 对应首个预测 token。</figcaption>
 </figure>
 <p><strong>Open PerfectBlend 训练集对照</strong></p>
 <figure class="dspark-table-figure">
@@ -13160,7 +13160,7 @@ a_i
 </figure>
 </details>
 <h3 id="mal-vs-rollout-subset">4.7 MAL vs. Rollout (1/10 Train Set, 10 Rollouts)</h3>
-<p>同样使用 Open PerfectBlend 的 1/10 prompt。Qwen3-4B 以 T = 1 为每题生成 10 条回答，每条只训练一遍。默认评测 step 2659，GSM8K 使用 0-shot，top-p = 1，top-k = −1。</p>
+<p>同样使用 Open PerfectBlend 的 1/10 prompt。Qwen3-4B 以 T = 1 为每题生成 10 条回答，每条只训练一遍。默认评测 step 2659，top-p = 1，top-k = −1。</p>
 <p><strong>多次 rollout 同时改善了 DSpark 和 Engram。</strong> 对比<a href="#engram-subset-overall">固定回答实验</a>，T = 1、概率起草时，DSpark (Muon) 的平均 MAL 从 4.45 升至 4.74，1.3M 联合训练从 4.35 升至 4.82。后者提高的 0.47 中，0.29 与 baseline 的提升相同，剩余 0.18 才是两者相对差距的变化。T = 0 时也出现反转，Engram 相对 baseline 从 −0.08 变为 +0.03。</p>
 <p><strong>联合训练。</strong> DSpark 部分用 Muon，记忆模块用 AdamW。0.65M 将 1.3M 两阶表的桶数减半。Value Gate 使用 1.3M 表，学习率为 <code>6e-4</code>。Mixed head 的索引见<a href="#mixed-heads">第 1.4 节</a>。</p>
 <p><strong>冻结 DSpark。</strong> 以下变体使用 1.3M 表，学习率为 <code>3e-3</code>。</p>
@@ -13195,7 +13195,6 @@ a_i
       <tbody></tbody>
     </table>
   </div>
-  <small>Overall 始终按原文五项基准计算。首个模型为基准。绿色表示提升，红色表示下降，粗体标出每行最高值。点击数值查看原表。</small>
 </div>
 
 <p class="dspark-subheading" id="rollout-subset-overall">Overall</p>
@@ -13826,7 +13825,7 @@ a_i
 <figcaption>五个测试集的宏平均接受率（T = 1，Probabilistic draft）</figcaption>
 </figure>
 </details>
-<p class="dspark-subheading" id="rollout-subset-gsm8k">GSM8K (0-shot)</p>
+<p class="dspark-subheading" id="rollout-subset-gsm8k">GSM8K</p>
 
 <details class="dspark-temperature" open="open">
 <summary>Temperature = 0</summary>
@@ -14077,7 +14076,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上各模型的接受率（1/10 prompt，每条 10 rollouts，step 见模型标注，T = 0，Greedy draft）</figcaption>
+<figcaption>GSM8K 上各模型的接受率（1/10 prompt，每条 10 rollouts，step 见模型标注，T = 0，Greedy draft）</figcaption>
 </figure>
 </details>
 <details class="dspark-temperature">
@@ -14329,7 +14328,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上各模型的接受率（1/10 prompt，每条 10 rollouts，step 见模型标注，T = 1，Greedy draft）</figcaption>
+<figcaption>GSM8K 上各模型的接受率（1/10 prompt，每条 10 rollouts，step 见模型标注，T = 1，Greedy draft）</figcaption>
 </figure>
 <figure class="dspark-table-figure">
 <div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling">
@@ -14578,7 +14577,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot) 上各模型的接受率（1/10 prompt，每条 10 rollouts，step 见模型标注，T = 1，Probabilistic draft）</figcaption>
+<figcaption>GSM8K 上各模型的接受率（1/10 prompt，每条 10 rollouts，step 见模型标注，T = 1，Probabilistic draft）</figcaption>
 </figure>
 </details>
 <p class="dspark-subheading" id="rollout-subset-regen">Open PerfectBlend (regen)</p>
@@ -17968,8 +17967,8 @@ a_i
 </details>
 <h3 id="open-perfectblend-belle-rollout10">4.8 Open PerfectBlend + BELLE (10 Rollouts)</h3>
 <p>Open PerfectBlend 和 BELLE 的每条 prompt 各生成 10 条回答。DSpark 与 1.3M Markov-Engram 均评测 step 46336，top-p = 1，top-k = −1。Overall 沿用<a href="#metrics">第 4.1 节</a>的五项等权平均，MT-Bench-Zh 和 BELLE 测试集单列。</p>
-<p><strong>统计口径</strong>　MAL 按验证轮等权（per-step），MALᵣ 先在每个请求内计算 MAL，再对有验证轮的请求等权平均（per-request）。MT-Bench 的两轮对话分别计为请求。pos-1 至 pos-7 均按验证轮统计。表中「—」表示未提供该项数据。</p>
-<p>按请求等权后，Engram 在全部 12 组可比设置中仍有提升。五项基准的平均增量在 T = 0 时从 0.119 降至 0.102，在 T = 1 概率起草时从 0.156 降至 0.142。BELLE 上的增量最大，两种设置下分别为 0.260 和 0.290 token/轮。</p>
+<p><strong>统计口径</strong>　MAL 按验证轮等权（per-step），MALᵣ 先在每个请求内计算 MAL，再对有验证轮的请求等权平均（per-request）。MT-Bench 和 MT-Bench-Zh 的两轮对话分别计为请求。MT-Bench-Zh 本次补充的四组结果各含 160 个请求，均无零验证轮请求。pos-1 至 pos-7 均按验证轮统计。表中「—」表示未提供该项数据。</p>
+<p>按请求等权后，Engram 在 7 个评测集的全部 14 组可比设置中仍有提升。五项基准的平均增量在 T = 0 时从 0.119 降至 0.102，在 T = 1 概率起草时从 0.156 降至 0.142。BELLE 上的增量最大，两种设置下分别为 0.260 和 0.290 token/轮。</p>
 <p>T = 1 时，起草方式对 AIME 2024 的影响最大。按验证轮统计，Engram 相对 DSpark 的 MAL 增量从贪心起草的 −0.064 变为概率起草的 +0.217。</p>
 <div class="mal-summary" id="opb-belle-mal" data-baseline="DSpark" hidden>
   <div class="mal-controls">
@@ -17997,7 +17996,6 @@ a_i
       <tbody></tbody>
     </table>
   </div>
-  <small>Overall 始终按原文五项基准计算。首个模型为基准。绿色表示提升，红色表示下降，粗体标出每行最高值。点击数值查看原表。</small>
 </div>
 
 <p class="dspark-subheading" id="opb-belle-overall">Overall</p>
@@ -18185,7 +18183,7 @@ a_i
 <figcaption>Overall（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
 </figure>
 </details>
-<p class="dspark-subheading" id="opb-belle-gsm8k">GSM8K (0-shot)</p>
+<p class="dspark-subheading" id="opb-belle-gsm8k">GSM8K</p>
 
 <details class="dspark-temperature" open="open">
 <summary>Temperature = 0</summary>
@@ -18252,7 +18250,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot)（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
+<figcaption>GSM8K（Open PerfectBlend + BELLE，T = 0，greedy draft）</figcaption>
 </figure>
 </details>
 <details class="dspark-temperature">
@@ -18320,7 +18318,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot)（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
+<figcaption>GSM8K（Open PerfectBlend + BELLE，T = 1，greedy draft）</figcaption>
 </figure>
 <figure class="dspark-table-figure">
 <div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact dspark-sampling">
@@ -18385,7 +18383,7 @@ a_i
 </tbody>
 </table>
 </div>
-<figcaption>GSM8K (0-shot)（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
+<figcaption>GSM8K（Open PerfectBlend + BELLE，T = 1，probabilistic draft）</figcaption>
 </figure>
 </details>
 <p class="dspark-subheading" id="opb-belle-humaneval">HumanEval</p>
@@ -18823,35 +18821,35 @@ a_i
 </thead>
 <tbody>
 <tr>
-<td data-conditional="79.39% 78.66% 77.56% 77.69% 78.55% 79.69% 78.97%">DSpark</td>
+<td data-conditional="79.39% 78.66% 77.56% 77.69% 78.55% 79.68% 78.96%">DSpark</td>
 <td style="text-align: center;">0.0</td>
 <td style="text-align: right;">1.0</td>
 <td style="text-align: right;">-1</td>
 <td>greedy</td>
 <td style="text-align: center;"><strong>3.996</strong></td>
-<td style="text-align: center;">—</td>
+<td style="text-align: center;"><strong>4.346</strong></td>
 <td style="text-align: right;">79.39%</td>
 <td style="text-align: right;">62.45%</td>
 <td style="text-align: right;">48.44%</td>
 <td style="text-align: right;">37.63%</td>
 <td style="text-align: right;">29.56%</td>
-<td style="text-align: right;">23.56%</td>
+<td style="text-align: right;">23.55%</td>
 <td style="text-align: right;">18.60%</td>
 <td style="text-align: right;">338.30</td>
 <td style="text-align: right;">521.43</td>
 </tr>
 <tr>
-<td data-conditional="80.20% 79.85% 79.28% 79.24% 80.08% 81.14% 82.85%">Markov-Engram (1.3M)</td>
+<td data-conditional="80.21% 79.85% 79.26% 79.23% 80.11% 81.12% 82.86%">Markov-Engram (1.3M)</td>
 <td style="text-align: center;">0.0</td>
 <td style="text-align: right;">1.0</td>
 <td style="text-align: right;">-1</td>
 <td>greedy</td>
 <td style="text-align: center;"><u><strong>4.153</strong></u></td>
-<td style="text-align: center;">—</td>
-<td style="text-align: right;">80.20%</td>
+<td style="text-align: center;"><u><strong>4.490</strong></u></td>
+<td style="text-align: right;">80.21%</td>
 <td style="text-align: right;">64.05%</td>
 <td style="text-align: right;">50.77%</td>
-<td style="text-align: right;">40.23%</td>
+<td style="text-align: right;">40.22%</td>
 <td style="text-align: right;">32.22%</td>
 <td style="text-align: right;">26.14%</td>
 <td style="text-align: right;">21.66%</td>
@@ -18962,7 +18960,7 @@ a_i
 <td style="text-align: right;">-1</td>
 <td>probabilistic</td>
 <td style="text-align: center;"><strong>3.730</strong></td>
-<td style="text-align: center;">—</td>
+<td style="text-align: center;"><strong>4.045</strong></td>
 <td style="text-align: right;">77.61%</td>
 <td style="text-align: right;">59.48%</td>
 <td style="text-align: right;">44.12%</td>
@@ -18980,7 +18978,7 @@ a_i
 <td style="text-align: right;">-1</td>
 <td>probabilistic</td>
 <td style="text-align: center;"><u><strong>3.893</strong></u></td>
-<td style="text-align: center;">—</td>
+<td style="text-align: center;"><u><strong>4.253</strong></u></td>
 <td style="text-align: right;">78.97%</td>
 <td style="text-align: right;">60.92%</td>
 <td style="text-align: right;">46.67%</td>

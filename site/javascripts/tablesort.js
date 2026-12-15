@@ -587,7 +587,10 @@ function buildMalSummary(summary) {
       const label = document.createElement("th");
       label.scope = "row";
       label.textContent = name;
-      if (name === "Overall") row.classList.add("mal-overall");
+      if (name === "Overall") {
+        row.classList.add("mal-overall");
+        label.title = "五项基准的等权平均，不随评测集筛选变化";
+      }
       row.append(label);
       const records = results.get(setting);
       const values = columns.map(model => records?.get(model)?.[metric]);
@@ -604,9 +607,11 @@ function buildMalSummary(summary) {
         button.type = "button";
         button.textContent = value.toFixed(digits);
         if (i > 0 && base > 0) {
-          const delta = 100 * (value - base) / base;
+          const delta = Number((100 * (value - base) / base).toFixed(2));
           const change = document.createElement("span");
-          change.textContent = (delta > 0 ? "+" : "") + delta.toFixed(2) + "%";
+          const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
+          change.textContent = "(" + sign + Math.abs(delta).toFixed(2) + "%)";
+          if (delta > 0) cell.classList.add("mal-gain");
           button.append(change);
           cell.style.setProperty("--mal-tint", Math.min(42, 5 * Math.abs(delta)) + "%");
           if (delta < 0) cell.classList.add("mal-loss");
