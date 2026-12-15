@@ -148,6 +148,35 @@ p:has(+ .arithmatex) {
     background-color: currentColor;
   }
 
+/* Separate the DSpark report's section headings from the lists below them. */
+.md-content .md-typeset:has(> #mal-vs-epochs) :is(h4, .dspark-subheading)::before {
+  content: none;
+}
+
+.md-content .md-typeset:has(> #mal-vs-epochs) h4 {
+  margin-block: 1.4em .45em;
+  font-size: 1.08em;
+  font-weight: 700;
+  color: #133167;
+}
+
+/* Keep consecutive headings together and reserve larger gaps for new sections. */
+.md-content .md-typeset:has(> #mal-vs-epochs) > :is(h2, h3) {
+  margin-bottom: .45em;
+}
+
+.md-content .md-typeset:has(> #mal-vs-epochs) > :is(h2, h3) + :is(h3, h4) {
+  margin-top: .55em;
+}
+
+.md-content .md-typeset:has(> #mal-vs-epochs) > p:not(.dspark-subheading, :has(img)) {
+  margin-block: .65em;
+}
+
+.md-content .md-typeset:has(> #mal-vs-epochs) > :is(h2, h3, h4, .dspark-subheading) + :is(p:not(.dspark-subheading), ul, ol) {
+  margin-top: 0;
+}
+
   .md-content h5,
   .md-content h6 {
     font-size: 1.15em;
@@ -813,13 +842,8 @@ p:has(+ .arithmatex) {
   margin: 0;
 }
 
-/* Keep baseline and MLA rows under the same sampling settings together. */
-.md-typeset .dspark-paired table:not([class]) tbody tr[data-pair-tone="0"] td {
-  background-color: #fff;
-}
-
-.md-typeset .dspark-paired table:not([class]) tbody tr[data-pair-tone="1"] td {
-  background-color: #e6e6e6;
+.md-typeset:has(> #mal-vs-epochs) table:not([class]) tbody tr:not(:hover) td {
+  background-color: var(--md-default-bg-color);
 }
 
 .md-content .md-typeset .dspark-subheading {
@@ -827,11 +851,14 @@ p:has(+ .arithmatex) {
 }
 
 .md-typeset .mal-summary {
-  --mal-blue: #385675;
-  --mal-soft: #e7eff8;
-  --mal-border: #d6e0eb;
-  --mal-panel: #f5f8fb;
-  --mal-text: #425972;
+  --mal-blue: #315b8a;
+  --mal-soft: #eef2f6;
+  --mal-border: #e2e8f0;
+  --mal-panel: #f8fafc;
+  --mal-text: #475569;
+  --mal-muted: #64748b;
+  --mal-surface: #fff;
+  background: var(--md-default-bg-color);
   container-type: inline-size;
   margin-block: 1.4em;
   border: 1px solid var(--mal-border);
@@ -840,11 +867,13 @@ p:has(+ .arithmatex) {
 }
 
 [data-md-color-scheme="slate"] .mal-summary {
-  --mal-blue: #45688c;
-  --mal-soft: #34465e;
-  --mal-border: #495a70;
-  --mal-panel: #252f40;
-  --mal-text: #d9e6f6;
+  --mal-blue: #9bc5f2;
+  --mal-soft: #323b4b;
+  --mal-border: #414b5c;
+  --mal-panel: #272e3b;
+  --mal-text: #cbd5e1;
+  --mal-muted: #adbace;
+  --mal-surface: #434f62;
 }
 
 .mal-controls, .mal-picker {
@@ -912,15 +941,16 @@ p:has(+ .arithmatex) {
   padding: 0 .85em;
   color: inherit;
   font-weight: 600;
-  background: var(--mal-soft);
+  border: 1px solid var(--mal-border);
+  background: var(--md-default-bg-color);
   cursor: pointer;
 }
 
 .mal-toggle span {
   padding: 0 .5em;
   min-width: 1.65em;
-  border-radius: 1em;
-  background: var(--md-default-bg-color);
+  border-radius: .25rem;
+  background: var(--mal-soft);
   color: var(--mal-text);
   font-size: .88em;
   line-height: 1.65;
@@ -943,14 +973,23 @@ p:has(+ .arithmatex) {
   border-radius: .24rem;
 }
 
-.mal-controls button:hover, .mal-options label:hover, .mal-picker button:hover {
-  background: color-mix(in srgb, var(--mal-blue) 15%, var(--mal-panel));
+.mal-controls select:hover, .mal-toggle:hover, .mal-toggle[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--mal-blue) 45%, var(--mal-border));
+  color: var(--mal-blue);
 }
 
-.mal-controls .position-rate-switch button[aria-pressed="true"],
-.mal-controls .mal-toggle[aria-expanded="true"] {
-  background: var(--mal-blue);
-  color: white;
+.mal-options label:hover, .mal-picker button:hover {
+  background: var(--mal-soft);
+}
+
+.mal-summary .position-rate-switch button:enabled:hover {
+  color: var(--mal-blue);
+}
+
+.mal-summary .position-rate-switch button[aria-pressed="true"] {
+  background: var(--mal-surface);
+  color: var(--md-default-fg-color);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%), 0 0 0 1px rgb(15 23 42 / 4%);
 }
 
 .mal-summary :is(button, select, input):focus-visible {
@@ -988,8 +1027,12 @@ p:has(+ .arithmatex) {
   white-space: nowrap;
 }
 
+.md-typeset:has(> #mal-vs-epochs) table:not([class]) tbody tr:not(:last-child) td,
 .mal-heatmap th, .mal-heatmap td {
   border-bottom: 1px solid var(--md-default-fg-color--lightest);
+}
+
+.mal-heatmap th, .mal-heatmap td {
   text-align: center;
   padding: 0;
 }
@@ -999,7 +1042,7 @@ p:has(+ .arithmatex) {
 }
 
 .mal-heatmap thead th {
-  background: color-mix(in srgb, var(--mal-panel) 60%, var(--md-default-bg-color));
+  background: var(--mal-panel);
   border-bottom-color: var(--mal-border);
 }
 
@@ -1022,7 +1065,7 @@ p:has(+ .arithmatex) {
 }
 
 .mal-heatmap td {
-  background: color-mix(in srgb, #10ae80 var(--mal-tint, 0%), transparent);
+  background: color-mix(in srgb, #479e82 var(--mal-tint, 0%), transparent);
 }
 
 .mal-heatmap td.mal-gain {
@@ -1031,10 +1074,15 @@ p:has(+ .arithmatex) {
 
 .mal-heatmap td.mal-loss {
   --mal-delta: #85221e;
-  background: color-mix(in srgb, #ed5149 max(14%, var(--mal-tint)), transparent);
+  background: color-mix(in srgb, #da7773 var(--mal-tint, 0%), transparent);
 }
 
 .mal-heatmap button {
+  display: grid;
+  justify-content: center;
+  align-items: baseline;
+  grid-template-columns: var(--mal-width);
+  text-align: left;
   width: 100%;
   padding: .5em .75em;
   color: inherit;
@@ -1042,10 +1090,14 @@ p:has(+ .arithmatex) {
   cursor: pointer;
 }
 
+.mal-heatmap td:not(:nth-child(2)) button {
+  grid-template-columns: var(--mal-width) 8.3ch;
+  column-gap: .3em;
+}
+
 .mal-heatmap button span {
-  display: inline-block;
-  margin-left: .45em;
-  font-size: .9em;
+  text-align: right;
+  font-size: inherit;
   font-weight: 400;
   color: var(--mal-delta, #606976);
 }
@@ -1057,6 +1109,31 @@ p:has(+ .arithmatex) {
 .mal-heatmap button:is(:hover, :focus-visible) {
   outline: 2px solid currentColor;
   outline-offset: -2px;
+}
+
+.mal-picker[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(15rem, 100vw - 20px);
+  padding: .5em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--mal-border);
+  border-radius: .45rem;
+  background: var(--md-default-bg-color);
+  box-shadow: 0 5px 18px rgb(22 44 72 / 14%);
+}
+
+.mal-picker[popover] .mal-options {
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--mal-border);
+  padding-top: .4em;
+  gap: .15em;
+}
+
+.mal-picker .mal-options label:has(:disabled) {
+  display: none;
 }
 
 .mal-picker button {
@@ -1097,11 +1174,6 @@ p:has(+ .arithmatex) {
   height: 1em;
 }
 
-.mal-options label:has(:disabled) {
-  opacity: .65;
-  cursor: default;
-}
-
 .mal-heatmap th {
   white-space: normal;
   min-width: 8em;
@@ -1116,4 +1188,98 @@ p:has(+ .arithmatex) {
 
 .mal-heatmap tbody th:first-child {
   background: var(--md-default-bg-color);
+}
+
+.mal-tabs {
+  scroll-margin-top: 4rem;
+}
+
+.mal-tablist {
+  display: flex;
+  gap: 1.35rem;
+  padding-inline: .75rem;
+  border-bottom: 1px solid var(--mal-border);
+}
+
+.mal-tablist button {
+  padding: .55rem 0 .45rem;
+  border-bottom: 2px solid transparent;
+  font-size: .7rem;
+  font-weight: 600;
+  color: var(--mal-muted);
+  cursor: pointer;
+}
+
+.mal-tablist button:hover {
+  color: var(--mal-blue);
+}
+
+.mal-tablist button[aria-selected="true"] {
+  color: var(--mal-blue);
+  border-bottom-color: var(--mal-blue);
+}
+
+.position-view .mal-controls button:disabled {
+  cursor: not-allowed;
+  opacity: .42;
+}
+
+.position-view .mal-options label[hidden] {
+  display: none;
+}
+
+.md-typeset .position-view figure.dspark-table-figure {
+  margin: 0;
+}
+
+.md-typeset .position-view .table-sort-controls {
+  margin: 0;
+  padding: .45em .8em;
+  background: var(--mal-panel);
+  border-bottom: 1px solid var(--mal-border);
+}
+
+.md-typeset .position-view .dspark-three-line table:not([class]) {
+  border: 0;
+}
+
+.md-typeset .position-view .dspark-three-line table:not([class]) th {
+  border-color: var(--mal-border);
+  background: var(--mal-panel);
+}
+
+.position-view .position-results {
+  font-size: .68rem;
+  overflow-x: auto;
+}
+
+.position-view .position-results > p {
+  margin: .6em 1em;
+}
+
+.position-view .table-sort-controls .position-rate-switch {
+  background: var(--mal-soft);
+  color: var(--mal-text);
+}
+
+.position-view .table-sort-controls .position-rate-switch button:not([aria-pressed="true"]) {
+  color: inherit;
+}
+
+.md-typeset .position-view table:not([class]) tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+@container (max-width: 480px) {
+  .position-view .mal-controls .position-rate-switch {
+    flex-direction: column;
+  }
+}
+
+.md-typeset .benchmark-switch > figure[hidden] {
+  display: none;
+}
+
+.md-typeset .benchmark-switch > figure.dspark-table-figure {
+  margin: .5em 0;
 }

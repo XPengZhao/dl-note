@@ -68,7 +68,9 @@ function addRateSwitch(table, labels, controls, onChange) {
     button.setAttribute("aria-pressed", String(mode === "cumulative"));
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-pressed") === "true") return;
-      document.querySelectorAll(".position-rate-switch").forEach(peer => {
+      const panel = table.closest(".position-view");
+      (panel || document).querySelectorAll(".table-sort-controls .position-rate-switch").forEach(peer => {
+        if (peer.closest(".position-view") !== panel) return;
         peer.dispatchEvent(new CustomEvent("ratechange", { detail: mode }));
       });
     });
@@ -460,43 +462,320 @@ function enableTableCopy(figure) {
   }
 }
 
+function updateCount(button, selected, total) {
+  button.querySelector("span").textContent = selected;
+  button.title = "已选 " + selected + " / " + total;
+}
+
+// The top layer keeps the menu clear of the rounded table's clipping boundary.
+function bindMalPicker(button, panel) {
+  button.setAttribute("aria-controls", panel.id);
+  if (!panel.showPopover) {
+    button.addEventListener("click", () => {
+      panel.hidden = !panel.hidden;
+      button.setAttribute("aria-expanded", String(!panel.hidden));
+    });
+    return;
+  }
+  panel.popover = "auto";
+  panel.hidden = false;
+  button.popoverTargetElement = panel;
+  function position() {
+    const rect = button.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    const below = innerHeight - rect.bottom - 16;
+    const above = rect.top - 16;
+    const up = below < Math.min(panel.scrollHeight, 360) && above > below;
+    panel.style.maxHeight = Math.min(360, up ? above : below) + "px";
+    panel.style.left = Math.max(10, Math.min(rect.left, width - panel.offsetWidth - 10)) + "px";
+    panel.style.top = (up ? rect.top - panel.offsetHeight - 6 : rect.bottom + 6) + "px";
+  }
+  panel.addEventListener("beforetoggle", event => {
+    const open = event.newState === "open";
+    button.setAttribute("aria-expanded", String(open));
+    if (open) {
+      requestAnimationFrame(position);
+      window.addEventListener("resize", position);
+      document.addEventListener("scroll", position, true);
+    } else {
+      window.removeEventListener("resize", position);
+      document.removeEventListener("scroll", position, true);
+    }
+  });
+}
+
+function makeOptions(panel, names, defaults, render, reset) {
+  const options = panel.querySelector(".mal-options");
+  const inputs = new Map();
+  for (const name of names) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = defaults.has(name);
+    inputs.set(name, box);
+    label.append(box, /^\d+$/.test(name) ? "Epoch " + name : name);
+    options.append(label);
+  }
+  options.addEventListener("change", render);
+  panel.querySelectorAll("[data-action]").forEach(actionButton => {
+    actionButton.addEventListener("click", () => {
+      const action = actionButton.dataset.action;
+      if (action === "reset") reset?.();
+      for (const [name, box] of inputs) {
+        box.checked = action === "all" || (action === "reset" && defaults.has(name));
+      }
+      render();
+    });
+  });
+  return inputs;
+}
+
+// Keep the Markdown tables as the no-JS fallback and as pristine sources for filtering.
+function buildPositionView(summary, benchmarks, models, methods, renderMal) {
+  const panel = document.createElement("section");
+  panel.className = "position-view";
+  panel.id = summary.id + "-positions";
+  panel.tabIndex = -1;
+  panel.innerHTML = `
+    <div class="mal-controls">
+      <label>评测集 <select></select></label>
+      <button type="button" class="mal-toggle" aria-expanded="false">对比方法</button>
+      <div class="position-rate-switch" role="group" aria-label="采样设置">
+        <button type="button" data-setting="0-greedy">T = 0 Greedy</button>
+        <button type="button" data-setting="1-greedy">T = 1 Greedy</button>
+        <button type="button" data-setting="1-probabilistic">T = 1 Probabilistic</button>
+      </div>
+    </div>
+    <div class="mal-picker" hidden>
+      <button type="button" data-action="all">全选</button>
+      <button type="button" data-action="none">清空</button>
+      <div class="mal-options" role="group" aria-label="逐位置对比方法"></div>
+    </div>
+    <div class="position-results"></div>`;
+  const select = panel.querySelector("select");
+  const label = summary.querySelector(".mal-toggle").textContent;
+  panel.querySelector(".mal-toggle").textContent = label;
+  panel.querySelector(".mal-options").setAttribute("aria-label", label);
+  const buttons = panel.querySelectorAll("[data-setting]");
+  const toggle = panel.querySelector(".mal-toggle");
+  const picker = panel.querySelector(".mal-picker");
+  const results = panel.querySelector(".position-results");
+  toggle.append(document.createElement("span"));
+  const boxes = makeOptions(picker, models, models, render);
+  picker.id = panel.id + "-picker";
+  bindMalPicker(toggle, picker);
+  let setting = "0-greedy";
+  let mode = "cumulative";
+  panel.addEventListener("click", event => {
+    const rate = event.target.closest("[data-mode]");
+    if (rate) mode = rate.dataset.mode;
+  });
+  for (const item of benchmarks) {
+    select.add(new Option(item.name, item.heading.id));
+    if (item.heading.id.endsWith("-regen") && item.heading.nextElementSibling.matches("p")) {
+      item.note = item.heading.nextElementSibling;
+      item.note.remove();
+    }
+    item.heading.remove();
+    for (const figure of item.figures.values()) figure.closest("details")?.remove();
+  }
+  const frame = document.createElement("div");
+  frame.className = "mal-summary mal-tabs";
+  const tabs = document.createElement("div");
+  tabs.className = "mal-tablist";
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "评测结果");
+  summary.before(frame);
+  frame.append(tabs, summary, panel);
+  summary.classList.remove("mal-summary");
+  const views = [summary, panel];
+  const labels = ["MAL 对比", "逐位置接受率"];
+  const controls = views.map((view, i) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.id = view.id + "-tab";
+    tab.textContent = labels[i];
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", view.id);
+    view.setAttribute("role", "tabpanel");
+    view.setAttribute("aria-labelledby", tab.id);
+    tabs.append(tab);
+    tab.addEventListener("click", () => activate(i));
+    tab.addEventListener("keydown", event => {
+      const next = { ArrowLeft: 1 - i, ArrowRight: 1 - i, Home: 0, End: 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      controls[next].focus();
+      activate(next);
+    });
+    return tab;
+  });
+
+  function activate(index) {
+    if (!views[index].hidden) return;
+    if (index === 1) {
+      for (const [name, box] of boxes) box.checked = methods.get(name).checked;
+      setting = summary.querySelector('[data-setting][aria-pressed="true"]').dataset.setting;
+      render();
+    } else {
+      // Keep the baseline pinned and retain the last supported sampling setting.
+      for (const [name, box] of methods) box.checked = box.disabled || boxes.get(name).checked;
+      const match = summary.querySelector('[data-setting="' + setting + '"]');
+      if (match) match.click();
+      else renderMal();
+    }
+    views.forEach((view, i) => {
+      view.hidden = i !== index;
+      controls[i].tabIndex = i === index ? 0 : -1;
+      controls[i].setAttribute("aria-selected", String(i === index));
+    });
+  }
+  panel.hidden = true;
+  controls[0].setAttribute("aria-selected", "true");
+  controls[1].setAttribute("aria-selected", "false");
+  controls[1].tabIndex = -1;
+  select.addEventListener("change", render);
+  for (const button of buttons) button.addEventListener("click", () => {
+    setting = button.dataset.setting;
+    render();
+  });
+
+  function render() {
+    const item = benchmarks[select.selectedIndex];
+    if (!item.figures.has(setting)) setting = item.figures.keys().next().value;
+    for (const button of buttons) {
+      button.disabled = !item.figures.has(button.dataset.setting);
+      button.setAttribute("aria-pressed", String(button.dataset.setting === setting));
+    }
+    const figure = item.figures.get(setting).cloneNode(true);
+    const table = figure.querySelector("table");
+    const available = new Set();
+    for (const row of Array.from(table.tBodies[0].rows)) {
+      const model = row.cells[0].textContent.trim();
+      available.add(model);
+      if (!boxes.get(model).checked) row.remove();
+    }
+    for (const [name, box] of boxes) box.parentElement.hidden = !available.has(name);
+    updateCount(toggle, table.tBodies[0].rows.length, available.size);
+    if (!table.tBodies[0].rows.length) {
+      results.textContent = "请在「" + label + "」中勾选要显示的项。";
+      return;
+    }
+    // T, top-p, top-k and draft sampling are shared by every row.
+    for (const row of table.rows) for (let i = 4; i >= 1; i--) row.deleteCell(i);
+    figure.querySelector("figcaption")?.remove();
+    results.replaceChildren(figure);
+    if (item.note) results.append(item.note);
+    enableMultiSort(table);
+    enableRowReorder(table);
+    enableTableCopy(figure);
+    figure.querySelector(".position-rate-switch")?.dispatchEvent(new CustomEvent("ratechange", { detail: mode }));
+  }
+
+  function show(item, method, ...selected) {
+    select.value = item.heading.id;
+    activate(1);
+    if (method) setting = method;
+    for (const model of selected) boxes.get(model).checked = true;
+    render();
+    panel.focus({ preventScroll: true });
+    frame.scrollIntoView({ block: "start" });
+  }
+  function followHash() {
+    if (!panel.isConnected) return window.removeEventListener("hashchange", followHash);
+    const item = benchmarks.find(entry => entry.heading.id === location.hash.slice(1));
+    if (item) show(item);
+  }
+  window.addEventListener("hashchange", followHash);
+  followHash();
+  return show;
+}
+
+// Compute Overall only for sections without a published aggregate (§4.1).
+function addOverall(summary, benchmarks, models) {
+  const tasks = summary.dataset.overall.split(" ")
+    .map(id => benchmarks.find(item => item.heading.id === id));
+  if (tasks.some(task => !task)) return;
+  const heading = document.createElement("p");
+  heading.id = summary.id.replace(/-mal$/, "-overall");
+  const overall = { name: "Overall", heading, results: new Map(), figures: new Map() };
+  for (const [setting, source] of tasks[0].figures) {
+    if (!tasks.every(task => task.figures.has(setting))) continue;
+    const figure = source.cloneNode(true);
+    const table = figure.querySelector("table");
+    // MIT and MOT are dataset-specific.
+    table.tHead.rows[0].deleteCell(-1);
+    table.tHead.rows[0].deleteCell(-1);
+    const body = table.tBodies[0];
+    body.replaceChildren();
+    const records = new Map();
+    for (const model of models) {
+      const rows = tasks.map(task => task.results.get(setting)?.get(model));
+      if (!rows.every(entry => entry && Number.isFinite(entry.MAL))) continue;
+      const mean = fn => rows.reduce((sum, entry) => sum + fn(entry), 0) / rows.length;
+      const MAL = mean(entry => entry.MAL);
+      const row = rows[0].row.cloneNode(true);
+      row.deleteCell(-1);
+      row.deleteCell(-1);
+      row.cells[5].textContent = MAL.toFixed(Math.max(3, Number(summary.dataset.digits)));
+      const rates = [];
+      let previous = 100;
+      for (let i = 6; i <= 12; i++) {
+        const value = mean(entry => parseMetric(entry.row.cells[i].textContent));
+        row.cells[i].textContent = value.toFixed(2) + "%";
+        rates.push(previous ? (100 * value / previous).toFixed(2) + "%" : "—");
+        previous = value;
+      }
+      row.cells[0].dataset.conditional = rates.join(" ");
+      body.append(row);
+      records.set(model, { MAL });
+    }
+    overall.results.set(setting, records);
+    overall.figures.set(setting, figure);
+  }
+  if (overall.figures.size) benchmarks.unshift(overall);
+}
+
 // Capture values before sorting controls and drag handles modify the source tables.
 function buildMalSummary(summary) {
   const select = summary.querySelector("select");
   if (select.options.length) return;
   const models = new Set();
   const benchmarks = [];
-  const settings = new Set(Array.from(summary.querySelectorAll("[data-setting]"), b => b.dataset.setting));
-  for (let node = summary.nextElementSibling; node && !node.matches("h1,h2,h3"); node = node.nextElementSibling) {
+  for (let node = summary.nextElementSibling; node && !node.matches("h1,h2,h3,h4"); node = node.nextElementSibling) {
     if (node.matches(".dspark-subheading")) {
-      benchmarks.push({ name: node.textContent.trim(), results: new Map() });
+      benchmarks.push({ name: node.textContent.trim(), heading: node, results: new Map(), figures: new Map() });
     }
     if (!benchmarks.length || !node.matches("details.dspark-temperature")) continue;
-    const { results } = benchmarks.at(-1);
+    const { results, figures } = benchmarks.at(-1);
     for (const table of node.querySelectorAll(".dspark-sampling table")) {
       // cjk-spacing.js replaces spaces between Latin and Chinese text with U+200B.
       const labels = Array.from(table.tHead.rows[0].cells, th => th.textContent.replace(/[\s\u200b]/g, ""));
       for (const row of table.tBodies[0].rows) {
         const read = key => row.cells[labels.indexOf(key)]?.textContent.trim();
-        const model = read("模型");
+        const model = read(labels[0]);
         const setting = Number(read("T")) + "-" + read("Draft采样");
-        if (!model || !settings.has(setting)) continue;
+        if (!model) continue;
+        figures.set(setting, table.closest("figure"));
         models.add(model);
         if (!results.has(setting)) results.set(setting, new Map());
         results.get(setting).set(model, {
-          MAL: parseMetric(read("MAL")),
+          row, MAL: parseMetric(read("MAL")),
           "MALᵣ": parseMetric(read("MALᵣ")),
-          target: table.closest("figure") || table,
         });
       }
     }
   }
-  if (models.size < 2) return;
-  for (const model of models) select.add(new Option(model, model));
+  if (models.size < 2 || benchmarks.some(item => !item.figures.size)) return;
+  if (summary.dataset.overall) addOverall(summary, benchmarks, models);
+  const displayName = name => summary.dataset.axis ? summary.dataset.axis + " " + name : name;
+  for (const model of models) select.add(new Option(displayName(model), model));
   if (models.has(summary.dataset.baseline)) select.value = summary.dataset.baseline;
 
   const table = summary.querySelector("table");
   const digits = Number(summary.dataset.digits || 3);
+  const maxDigits = summary.dataset.overall ? Math.max(3, digits) : digits;
+  table.style.setProperty("--mal-width", (maxDigits + 1.65) + "ch");
   const toggle = summary.querySelector(".mal-toggle");
   const picker = summary.querySelector(".mal-picker");
   const datasetToggle = summary.querySelector(".mal-datasets");
@@ -505,44 +784,11 @@ function buildMalSummary(summary) {
   datasetPicker.querySelector(".mal-options").setAttribute("aria-label", "选择评测集");
   datasetPicker.querySelector('[data-action="reset"]').remove();
 
-  function updateCount(button, selected, total) {
-    button.querySelector("span").textContent = selected;
-    button.title = "已选 " + selected + " / " + total;
-  }
-
   function setupPicker(button, panel, id, names, defaults, reset) {
     button.append(document.createElement("span"));
-    const options = panel.querySelector(".mal-options");
-    const inputs = new Map();
     panel.id = summary.id + "-" + id;
-    button.setAttribute("aria-controls", panel.id);
-    button.addEventListener("click", () => {
-      for (const [control, content] of [[toggle, picker], [datasetToggle, datasetPicker]]) {
-        content.hidden = control !== button || !content.hidden;
-        control.setAttribute("aria-expanded", String(!content.hidden));
-      }
-    });
-    for (const name of names) {
-      const label = document.createElement("label");
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.checked = defaults.has(name);
-      inputs.set(name, box);
-      label.append(box, name);
-      options.append(label);
-    }
-    options.addEventListener("change", render);
-    panel.querySelectorAll("[data-action]").forEach(actionButton => {
-      actionButton.addEventListener("click", () => {
-        const action = actionButton.dataset.action;
-        if (action === "reset") reset();
-        for (const [name, box] of inputs) {
-          box.checked = action === "all" || (action === "reset" && defaults.has(name));
-        }
-        render();
-      });
-    });
-    return inputs;
+    bindMalPicker(button, panel);
+    return makeOptions(panel, names, defaults, render, reset);
   }
 
   const baseline = select.value;
@@ -567,7 +813,7 @@ function buildMalSummary(summary) {
     updateCount(toggle, columns.length - 1, models.size - 1);
     const head = table.tHead.rows[0];
     head.replaceChildren();
-    for (const name of ["评测集", ...columns]) {
+    for (const name of ["评测集", ...columns.map(displayName)]) {
       const th = document.createElement("th");
       th.scope = "col";
       th.textContent = name;
@@ -582,7 +828,8 @@ function buildMalSummary(summary) {
       empty.colSpan = columns.length + 1;
       empty.textContent = "请在「评测集」中勾选要显示的行。";
     }
-    for (const { name, results } of visible) {
+    for (const item of visible) {
+      const { name, results } = item;
       const row = body.insertRow();
       const label = document.createElement("th");
       label.scope = "row";
@@ -605,7 +852,8 @@ function buildMalSummary(summary) {
         if (value === best) cell.classList.add("mal-best");
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = value.toFixed(digits);
+        const precision = name === "Overall" ? maxDigits : digits;
+        button.textContent = value.toFixed(precision);
         if (i > 0 && base > 0) {
           const delta = Number((100 * (value - base) / base).toFixed(2));
           const change = document.createElement("span");
@@ -613,16 +861,14 @@ function buildMalSummary(summary) {
           change.textContent = "(" + sign + Math.abs(delta).toFixed(2) + "%)";
           if (delta > 0) cell.classList.add("mal-gain");
           button.append(change);
-          cell.style.setProperty("--mal-tint", Math.min(42, 5 * Math.abs(delta)) + "%");
+          // Symmetric scale in percentage points, approaching 24% tint for large changes.
+          const tint = 24 * (1 - Math.exp(-Math.abs(delta) / 9));
+          cell.style.setProperty("--mal-tint", tint.toFixed(2) + "%");
           if (delta < 0) cell.classList.add("mal-loss");
         }
-        button.title = name + " · " + columns[i] + " · " + metric + " " + value.toFixed(digits) + " · 查看原表";
+        button.title = name + " · " + displayName(columns[i]) + " · " + metric + " " + value.toFixed(precision) + " · 查看原表";
         button.addEventListener("click", () => {
-          const { target } = records.get(columns[i]);
-          target.closest("details").open = true;
-          target.tabIndex = -1;
-          target.focus({ preventScroll: true });
-          target.scrollIntoView({ block: "center" });
+          showPositions(item, setting, columns[i], columns[0]);
         });
         cell.append(button);
       });
@@ -643,10 +889,33 @@ function buildMalSummary(summary) {
   });
   render();
   summary.hidden = false;
+  const showPositions = buildPositionView(summary, benchmarks, models, boxes, render);
+}
+
+// Keep all sampling parameters visible when the rows have different top-p/top-k.
+function enableBenchmarkSwitch(group) {
+  const figures = Array.from(group.querySelectorAll(":scope > figure"));
+  const names = group.dataset.benchmarks.split("|");
+  if (figures.length !== names.length || group.querySelector("select")) return;
+  const controls = document.createElement("div");
+  controls.className = "mal-controls";
+  const label = document.createElement("label");
+  const select = document.createElement("select");
+  names.forEach(name => select.add(new Option(name)));
+  label.append("评测集", select);
+  controls.append(label);
+  group.classList.add("mal-summary");
+  group.prepend(controls);
+  function render() {
+    figures.forEach((figure, i) => { figure.hidden = i !== select.selectedIndex; });
+  }
+  select.addEventListener("change", render);
+  render();
 }
 
 document$.subscribe(() => {
-  document.querySelectorAll(".mal-summary").forEach(buildMalSummary);
+  document.querySelectorAll(".benchmark-switch").forEach(enableBenchmarkSwitch);
+  document.querySelectorAll(".mal-summary[data-baseline]").forEach(buildMalSummary);
   document.querySelectorAll("figure.dspark-table-figure > figcaption").forEach((caption, index) => {
     let label = caption.querySelector(".table-caption-number");
     if (!label) {
@@ -655,19 +924,6 @@ document$.subscribe(() => {
       caption.prepend(label);
     }
     label.textContent = `Table ${index + 1}: `;
-  });
-  // Pair colors follow sampling settings even after sorting or dragging rows.
-  document.querySelectorAll(".dspark-paired table").forEach((table) => {
-    const groups = new Map();
-    Array.from(table.tBodies).forEach((body) => {
-      Array.from(body.rows).forEach((row) => {
-        if (row.dataset.pairTone !== undefined) return;
-        const key = JSON.stringify(Array.from(row.cells).slice(0, 4)
-          .map((cell) => cell.textContent.trim()));
-        if (!groups.has(key)) groups.set(key, groups.size % 2);
-        row.dataset.pairTone = String(groups.get(key));
-      });
-    });
   });
   document.querySelectorAll(".js-multisort table").forEach(enableMultiSort);
   document.querySelectorAll(".js-row-reorder table").forEach(enableRowReorder);
