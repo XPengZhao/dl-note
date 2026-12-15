@@ -481,6 +481,41 @@ p:has(+ .arithmatex) {
   padding-inline: 0;
 }
 
+/* Supplementary experiment notes */
+.md-typeset:has(> #mal-vs-epochs) details:not([class]) {
+  margin-block: 1em;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.md-typeset:has(> #mal-vs-epochs) details:not([class]) > summary {
+  margin: 0;
+  padding: .48rem 2rem .48rem .65rem;
+  border: 0;
+  border-radius: .3rem;
+  background: color-mix(in srgb, var(--md-default-fg-color) 4%, transparent);
+  color: var(--md-default-fg-color--light);
+  font-weight: 500;
+}
+
+.md-typeset:has(> #mal-vs-epochs) details:not([class]) > summary::before {
+  display: none;
+}
+
+.md-typeset:has(> #mal-vs-epochs) details:not([class]) > summary::after {
+  background-color: currentColor;
+  top: 50%;
+  margin-top: -.5rem;
+}
+
+.md-typeset:has(> #mal-vs-epochs) details:not([class]) > summary:is(:hover, :focus-visible) {
+  color: var(--md-default-fg-color);
+  background: color-mix(in srgb, var(--md-default-fg-color) 7%, transparent);
+}
+
 .md-typeset details.dspark-temperature {
   border: 0;
   box-shadow: none;
