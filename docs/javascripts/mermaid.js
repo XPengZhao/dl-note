@@ -31,17 +31,25 @@ function ensureMermaidModal() {
   const content = modal.querySelector(".mermaid-modal__content");
   const label = modal.querySelector(".mermaid-modal__label");
 
+  let opener;
+
   function applyScale(scale) {
-    const svg = content.querySelector("svg");
-    if (!svg) return;
+    const diagram = content.firstElementChild;
+    if (!diagram) return;
     modal.dataset.scale = String(scale);
-    svg.style.transform = `scale(${scale})`;
-    svg.style.transformOrigin = "top left";
+    if (diagram instanceof HTMLImageElement) {
+      diagram.style.setProperty("--scale", scale);
+    } else {
+      diagram.style.transform = `scale(${scale})`;
+      diagram.style.transformOrigin = "top left";
+    }
     label.textContent = `${Math.round(scale * 100)}%`;
   }
 
   function closeModal() {
     modal.classList.remove("is-open");
+    opener?.focus({ preventScroll: true });
+    opener = null;
     content.innerHTML = "";
     modal.dataset.scale = "1";
     label.textContent = "100%";
@@ -70,14 +78,18 @@ function ensureMermaidModal() {
   });
 
   modal.openWith = (sourceNode) => {
-    const svg = sourceNode.querySelector("svg");
-    if (!svg) return;
-    content.innerHTML = "";
-    const clone = svg.cloneNode(true);
+    const diagram = sourceNode.querySelector("svg, img");
+    if (!diagram) return;
+    const clone = diagram.cloneNode(true);
     clone.removeAttribute("style");
-    content.appendChild(clone);
+    content.replaceChildren(clone);
     modal.classList.add("is-open");
-    applyScale(1);
+    if (clone instanceof HTMLImageElement) {
+      opener = sourceNode;
+      clone.style.setProperty("--ratio", diagram.naturalWidth / diagram.naturalHeight);
+      modal.querySelector(".mermaid-modal__close").focus({ preventScroll: true });
+    }
+    applyScale(opener && window.innerWidth < 900 ? 1.5 : 1);
   };
 
   return modal;
@@ -122,6 +134,15 @@ function enhanceMermaid(node) {
 }
 
 document$.subscribe(async () => {
+  document.querySelectorAll("a.diagram-zoom").forEach((link) => {
+    link.onclick = (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!link.querySelector("img")?.naturalWidth) return;
+      event.preventDefault();
+      ensureMermaidModal().openWith(link);
+    };
+  });
+
   if (typeof mermaid === "undefined") return;
 
   mermaid.initialize({

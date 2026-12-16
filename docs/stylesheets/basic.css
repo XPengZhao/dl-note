@@ -330,7 +330,7 @@ p:has(+ .arithmatex) {
 }
 
 .md-typeset .mermaid-figure__button,
-.md-typeset .mermaid-modal__button {
+.mermaid-modal__button {
   border: 1px solid rgba(19, 49, 103, 0.18);
   background: #f6f8fb;
   color: #133167;
@@ -343,7 +343,7 @@ p:has(+ .arithmatex) {
 }
 
 .md-typeset .mermaid-figure__button:hover,
-.md-typeset .mermaid-modal__button:hover {
+.mermaid-modal__button:hover {
   background: #eaf0fb;
 }
 
@@ -444,6 +444,28 @@ p:has(+ .arithmatex) {
   display: block;
 }
 
+
+a.diagram-zoom {
+  cursor: zoom-in;
+}
+
+.mermaid-modal__viewport:has(.mermaid-modal__content > img) {
+  min-height: 0;
+  container-type: size;
+  overscroll-behavior: contain;
+}
+
+.mermaid-modal__content:has(> img) {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+}
+
+.mermaid-modal__content > img {
+  width: calc(min(100cqw, 100cqh * var(--ratio)) * var(--scale));
+  max-width: none;
+  height: auto;
+}
 
 /* Three-line tables for DSpark experiment results. */
 .md-typeset figure.dspark-table-figure {
@@ -1311,7 +1333,11 @@ p:has(+ .arithmatex) {
   }
 }
 
-.md-typeset .benchmark-switch > figure[hidden] {
+.md-typeset .benchmark-switch > .benchmark-panel {
+  padding-inline: .65em;
+}
+
+.md-typeset .benchmark-switch > :is(figure, .benchmark-panel)[hidden] {
   display: none;
 }
 

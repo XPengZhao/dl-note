@@ -3389,6 +3389,44 @@ T = 1、概率起草时，1.3M 联合训练相对 DSpark (Muon) 少 0.10 MAL（4
 
 </details>
 
+##### 推理性能 {#opb-belle-inference}
+
+BS = 32 时，启用 Engram 后，Markov Head 生成 7 个草稿 token 的耗时从 719.52 μs 增至 763.53 μs，增加 **44.01 μs（+6.12%）**。
+
+[![一次 Decode 的阶段耗时、Markov Head 单步流程与七步耗时对比](../../assets/images/qwen3-4b-dspark-ablation/engram-decode-timeline.svg){ width="100%" style="max-width: 800px; display: block; margin: 0 auto;" }](../../assets/images/qwen3-4b-dspark-ablation/engram-decode-timeline.svg){ .diagram-zoom aria-haspopup="dialog" title="点击放大" }
+
+**端到端推理性能**
+
+<div class="benchmark-switch" data-benchmarks="GSM8K" markdown="1">
+
+<div class="benchmark-panel" markdown="1">
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
+
+| 并发 | 模型 | **输出吞吐（tok/s）** | 吞吐变化 | TTFT（ms） | TPOT（ms） | ITL P95（ms） | **MAL** |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Markov | **1120.64** | — | 23.90 | 0.781 | 5.12 | **6.212** |
+| 1 | Markov-Engram | <u>**1123.40**</u> | **+0.25%** | 24.22 | 0.777 | 5.14 | <u>**6.255**</u> |
+| 8 | Markov | <u>**5272.35**</u> | — | 37.67 | 1.318 | 13.26 | **6.229** |
+| 8 | Markov-Engram | **5269.25** | **-0.06%** | 37.60 | 1.316 | 13.40 | <u>**6.238**</u> |
+| 16 | Markov | <u>**5954.19**</u> | — | 54.40 | 2.295 | 20.84 | **6.154** |
+| 16 | Markov-Engram | **5655.22** | **-5.02%** | 55.22 | 2.273 | 21.31 | <u>**6.230**</u> |
+| 32 | Markov | <u>**6610.19**</u> | — | 103.41 | 4.137 | 35.21 | **6.203** |
+| 32 | Markov-Engram | **6467.13** | **-2.16%** | 101.43 | 4.111 | 35.18 | <u>**6.277**</u> |
+| 64 | Markov | **6971.54** | — | 203.45 | 7.666 | 62.20 | **6.183** |
+| 64 | Markov-Engram | <u>**7047.56**</u> | **+1.09%** | 206.97 | 7.581 | 63.87 | <u>**6.286**</u> |
+
+</div>
+
+<figcaption>每轮 256 个请求，取 3 轮的中位数。吞吐变化以同并发的 Markov 为基线。TTFT 和 TPOT 按请求取均值，ITL 按相邻非空文本块的到达间隔统计。</figcaption>
+</figure>
+
+</div>
+
+</div>
+
 ### 4.5 Markov MLA {#backbone-mla-markov-mla}
 
 两种模型均采用 online training，学习率为 `3e-4`，训练 1 个 epoch。MLA 变体同时替换 backbone 和 Markov head，无法单独衡量 head 的贡献。

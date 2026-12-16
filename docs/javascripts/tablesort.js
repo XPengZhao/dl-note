@@ -894,9 +894,9 @@ function buildMalSummary(summary) {
 
 // Keep all sampling parameters visible when the rows have different top-p/top-k.
 function enableBenchmarkSwitch(group) {
-  const figures = Array.from(group.querySelectorAll(":scope > figure"));
+  const panels = Array.from(group.querySelectorAll(":scope > figure, :scope > .benchmark-panel"));
   const names = group.dataset.benchmarks.split("|");
-  if (figures.length !== names.length || group.querySelector("select")) return;
+  if (panels.length !== names.length || group.querySelector("select")) return;
   const controls = document.createElement("div");
   controls.className = "mal-controls";
   const label = document.createElement("label");
@@ -907,7 +907,7 @@ function enableBenchmarkSwitch(group) {
   group.classList.add("mal-summary");
   group.prepend(controls);
   function render() {
-    figures.forEach((figure, i) => { figure.hidden = i !== select.selectedIndex; });
+    panels.forEach((panel, i) => { panel.hidden = i !== select.selectedIndex; });
   }
   select.addEventListener("change", render);
   render();
