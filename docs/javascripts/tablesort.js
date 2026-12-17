@@ -892,11 +892,236 @@ function buildMalSummary(summary) {
   const showPositions = buildPositionView(summary, benchmarks, models, boxes, render);
 }
 
+// Each benchmark panel supplies one row per (concurrency, model).
+function enableInferenceResults(group, panels, names) {
+  const models = new Set();
+  const data = panels.map(panel => {
+    const rows = new Map();
+    for (const row of panel.querySelectorAll("tbody tr")) {
+      const [count, model, ...metrics] = Array.from(row.cells, c => c.textContent.trim());
+      models.add(model);
+      if (!rows.has(+count)) rows.set(+count, new Map());
+      rows.get(+count).set(model, metrics.map(Number));
+    }
+    return rows;
+  });
+  // Column order follows the Markdown source.
+  const metrics = [
+    { name: "TPS", unit: "tok/s", digits: 2 },
+    { name: "TTFT", unit: "ms", digits: 2, lower: true },
+    { name: "TPOT", unit: "ms", digits: 3, lower: true },
+    { name: "ITL P95", unit: "ms", digits: 2, lower: true },
+    { name: "E2EL", unit: "ms", digits: 2, lower: true },
+    { name: "MAL", digits: 3 },
+  ];
+  // Keep the same benchmark weights for every model and concurrency.
+  const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const overall = new Map();
+  for (const count of new Set(data.flatMap(rows => [...rows.keys()]))) {
+    const records = new Map();
+    for (const model of models) {
+      records.set(model, metrics.map((_, k) =>
+        mean(data.map(rows => rows.get(count)?.get(model)?.[k]))));
+    }
+    overall.set(count, records);
+  }
+  const frame = document.createElement("div");
+  frame.className = "mal-summary perf";
+  frame.innerHTML = `
+    <div class="mal-controls">
+      <label>Baseline <select></select></label>
+      <button class="mal-toggle" aria-expanded="false">对比方法 <span></span></button>
+      <label>评测集 <select></select></label>
+      <div class="position-rate-switch" role="group" aria-label="显示方式">
+        <button>Table</button><button>Chart</button>
+      </div>
+    </div>
+    <div class="mal-picker" hidden>
+      <button data-action="all">全选</button><button data-action="none">清空</button>
+      <div class="mal-options" role="group" aria-label="对比方法"></div>
+    </div>
+    <div class="mal-tablist" role="group" aria-label="图表指标" hidden></div>
+    <div class="mal-scroll"></div>`;
+  const [baseline, dataset] = frame.querySelectorAll("select");
+  for (const model of models) baseline.add(new Option(model));
+  dataset.add(new Option("Overall"));
+  for (const name of names) dataset.add(new Option(name));
+  const picker = frame.querySelector(".mal-picker");
+  const toggle = frame.querySelector(".mal-toggle");
+  picker.id = "perf-methods-" + document.querySelectorAll(".perf").length;
+  bindMalPicker(toggle, picker);
+  const boxes = makeOptions(picker, models, models, render);
+  const viewport = frame.querySelector(".mal-scroll");
+  const tabs = frame.querySelector(".mal-tablist");
+  for (const metric of metrics) {
+    const button = document.createElement("button");
+    button.textContent = metric.name;
+    tabs.append(button);
+  }
+  const state = [0, 0];
+  const groups = [frame.querySelector(".position-rate-switch"), tabs];
+  groups.forEach((buttons, i) => Array.from(buttons.children).forEach((button, j) => {
+    button.onclick = () => { state[i] = j; render(); };
+  }));
+  let previous = baseline.value;
+  baseline.onchange = () => {
+    boxes.get(previous).checked = boxes.get(baseline.value).checked;
+    previous = baseline.value;
+    render();
+  };
+  dataset.onchange = render;
+  function render() {
+    const [chart, index] = state;
+    tabs.hidden = !chart;
+    groups.forEach((buttons, i) => Array.from(buttons.children).forEach((button, j) =>
+      button.setAttribute("aria-pressed", String(state[i] === j))));
+    const columns = [baseline.value];
+    for (const [model, box] of boxes) {
+      box.disabled = model === baseline.value;
+      if (box.disabled) box.checked = true;
+      else if (box.checked) columns.push(model);
+    }
+    updateCount(toggle, columns.length - 1, models.size - 1);
+    const rows = dataset.selectedIndex === 0 ? overall : data[dataset.selectedIndex - 1];
+    const counts = [...rows.keys()].sort((a, b) => a - b);
+    viewport.replaceChildren();
+    if (chart) {
+      const metric = metrics[index];
+      const values = counts.map(c => columns.map(m => rows.get(c).get(m)?.[index]));
+      const title = metric.unit ? metric.name + " (" + metric.unit + ")" : metric.name;
+      drawInferenceChart(viewport, counts, columns, values, v => v.toFixed(metric.digits), title, metric.name === "MAL");
+      return;
+    }
+    const table = document.createElement("table");
+    table.className = "mal-heatmap";
+    table.setAttribute("aria-label", dataset.value + " 端到端推理性能");
+    const head = table.createTHead().insertRow();
+    for (const name of ["并发", "模型", ...metrics.map(m => m.name + (m.lower ? " ↓" : " ↑"))]) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = name;
+      head.append(th);
+    }
+    metrics.forEach(({unit}, i) => {
+      if (!unit) return;
+      const note = document.createElement("small");
+      note.textContent = unit;
+      head.cells[i + 2].append(note);
+    });
+    for (const count of counts) {
+      const body = table.createTBody();
+      const records = columns.map(model => rows.get(count).get(model));
+      const best = metrics.map(({lower}, k) =>
+        (lower ? Math.min : Math.max)(...records.map(r => r?.[k]).filter(Number.isFinite)));
+      columns.forEach((model, i) => {
+        const row = body.insertRow();
+        if (!i) {
+          const label = document.createElement("th");
+          label.scope = "rowgroup";
+          label.rowSpan = columns.length;
+          label.textContent = count;
+          row.append(label);
+        }
+        const name = document.createElement("th");
+        name.scope = "row";
+        name.textContent = model;
+        row.append(name);
+        metrics.forEach(({digits, lower}, k) => {
+          const cell = row.insertCell();
+          const value = records[i]?.[k];
+          if (!Number.isFinite(value)) { cell.textContent = "—"; return; }
+          cell.textContent = value.toFixed(digits);
+          if (value === best[k]) cell.classList.add("mal-best");
+          const base = records[0]?.[k];
+          if (!i || !(base > 0)) return;
+          const ratio = rows === overall ? mean(data.map(source => {
+            const pair = source.get(count);
+            return pair.get(model)[k] / pair.get(baseline.value)[k];
+          })) : value / base;
+          if (!Number.isFinite(ratio)) return;
+          const delta = Number(((ratio - 1) * 100).toFixed(2));
+          const change = document.createElement("span");
+          change.textContent = "(" + (delta > 0 ? "+" : delta < 0 ? "−" : "") + Math.abs(delta).toFixed(2) + "%)";
+          cell.append(change);
+          if (delta) cell.classList.add((lower ? delta < 0 : delta > 0) ? "mal-gain" : "mal-loss");
+          cell.style.setProperty("--mal-tint", 24 * (1 - Math.exp(-Math.abs(delta) / 9)) + "%");
+        });
+      });
+    }
+    viewport.append(table);
+  }
+  const note = document.createElement("p");
+  note.className = "perf-note";
+  note.textContent = "Overall 按评测集等权平均，括号内为各评测集相对变化的平均值。";
+  dataset.addEventListener("change", () => { note.hidden = dataset.selectedIndex !== 0; });
+  render();
+  group.replaceWith(frame, note);
+}
+
+function drawInferenceChart(view, counts, columns, values, format, title, zoom) {
+  const legend = document.createElement("div");
+  legend.className = "perf-legend";
+  const caption = document.createElement("strong");
+  caption.textContent = title;
+  legend.append(caption);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 740 292");
+  svg.setAttribute("aria-label", title + " 随并发数的变化");
+  svg.setAttribute("role", "img");
+  view.append(legend, svg);
+  function add(tag, attrs, text) {
+    const node = document.createElementNS(svg.namespaceURI, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    if (text !== undefined) node.textContent = text;
+    svg.append(node);
+    return node;
+  }
+  const numbers = values.flat().filter(Number.isFinite);
+  const max = Math.max(...numbers, 0);
+  const min = zoom && numbers.length ? Math.min(...numbers) : 0;
+  const rough = (max - min || max || 1) / 5;
+  const unit = 10 ** Math.floor(Math.log10(rough));
+  const step = Math.ceil(rough / unit) * unit;
+  const low = Math.max(0, Math.floor(min / step) * step);
+  const high = Math.max(low + step, Math.ceil(max / step) * step);
+  const x = c => counts.length === 1 ? 380 : 68 + 630 * (c - counts[0]) / (counts.at(-1) - counts[0]);
+  const y = n => 236 - 210 * (n - low) / (high - low);
+  for (let n = low; n <= high + step / 2; n += step) {
+    add("line", {x1: 68, x2: 698, y1: y(n), y2: y(n), stroke: "var(--mal-border)"});
+    add("text", {x: 56, y: y(n) + 4, "text-anchor": "end"}, +n.toFixed(4));
+  }
+  counts.forEach(c => add("text", {x: x(c), y: 257}, c));
+  add("text", {x: 383, y: 283}, "并发数");
+  const colors = ["#4784bf", "#c37a35", "#269c8b", "#9874c6", "#cd6376"];
+  columns.forEach((name, i) => {
+    const color = colors[i % colors.length];
+    const label = document.createElement("span");
+    label.style.setProperty("--series", color);
+    label.textContent = name + (values.some(row => Number.isFinite(row[i])) ? "" : "（暂无数据）");
+    legend.append(label);
+    let last;
+    values.forEach((row, j) => {
+      const n = row[i];
+      if (!Number.isFinite(n)) { last = null; return; }
+      const point = {x: x(counts[j]), y: y(n)};
+      if (last) add("line", {x1: last.x, y1: last.y, x2: point.x, y2: point.y, stroke: color, "stroke-width": 2.4});
+      const dot = add("circle", {cx: point.x, cy: point.y, r: 4.5, fill: color});
+      const tip = document.createElementNS(svg.namespaceURI, "title");
+      tip.textContent = name + " · 并发 " + counts[j] + " · " + format(n);
+      dot.append(tip);
+      last = point;
+    });
+  });
+}
+
 // Keep all sampling parameters visible when the rows have different top-p/top-k.
 function enableBenchmarkSwitch(group) {
   const panels = Array.from(group.querySelectorAll(":scope > figure, :scope > .benchmark-panel"));
   const names = group.dataset.benchmarks.split("|");
   if (panels.length !== names.length || group.querySelector("select")) return;
+  if (group.matches(".inference-results")) {
+    return enableInferenceResults(group, panels, names);
+  }
   const controls = document.createElement("div");
   controls.className = "mal-controls";
   const label = document.createElement("label");

@@ -3397,7 +3397,7 @@ BS = 32 时，启用 Engram 后，Markov Head 生成 7 个草稿 token 的耗时
 
 **端到端推理性能**
 
-<div class="benchmark-switch" data-benchmarks="GSM8K" markdown="1">
+<div class="benchmark-switch inference-results" data-benchmarks="GSM8K|BELLE|HumanEval|MT-Bench|MT-Bench-Zh|MATH-500|AIME" markdown="1">
 
 <div class="benchmark-panel" markdown="1">
 
@@ -3405,27 +3405,185 @@ BS = 32 时，启用 Engram 后，Markov Head 生成 7 个草稿 token 的耗时
 
 <div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
 
-| 并发 | 模型 | **输出吞吐（tok/s）** | 吞吐变化 | TTFT（ms） | TPOT（ms） | ITL P95（ms） | **MAL** |
+| 并发 | 模型 | **稳态输出吞吐（tok/s）** | TTFT（ms） | TPOT（ms） | ITL P95（ms） | E2EL（ms） | **MAL** |
 | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | Markov | **1120.64** | — | 23.90 | 0.781 | 5.12 | **6.212** |
-| 1 | Markov-Engram | <u>**1123.40**</u> | **+0.25%** | 24.22 | 0.777 | 5.14 | <u>**6.255**</u> |
-| 8 | Markov | <u>**5272.35**</u> | — | 37.67 | 1.318 | 13.26 | **6.229** |
-| 8 | Markov-Engram | **5269.25** | **-0.06%** | 37.60 | 1.316 | 13.40 | <u>**6.238**</u> |
-| 16 | Markov | <u>**5954.19**</u> | — | 54.40 | 2.295 | 20.84 | **6.154** |
-| 16 | Markov-Engram | **5655.22** | **-5.02%** | 55.22 | 2.273 | 21.31 | <u>**6.230**</u> |
-| 32 | Markov | <u>**6610.19**</u> | — | 103.41 | 4.137 | 35.21 | **6.203** |
-| 32 | Markov-Engram | **6467.13** | **-2.16%** | 101.43 | 4.111 | 35.18 | <u>**6.277**</u> |
-| 64 | Markov | **6971.54** | — | 203.45 | 7.666 | 62.20 | **6.183** |
-| 64 | Markov-Engram | <u>**7047.56**</u> | **+1.09%** | 206.97 | 7.581 | 63.87 | <u>**6.286**</u> |
+| 1 | Markov | **1119.92** | 24.53 | 0.780 | 5.11 | 218.21 | **6.212** |
+| 1 | Markov-Engram | **1119.85** | 24.29 | 0.780 | 5.16 | 217.13 | **6.255** |
+| 8 | Markov | **5340.71** | 37.51 | 1.324 | 13.47 | 358.21 | **6.202** |
+| 8 | Markov-Engram | **5380.65** | 37.90 | 1.317 | 13.41 | 363.19 | **6.276** |
+| 16 | Markov | **6261.44** | 55.04 | 2.281 | 21.04 | 625.71 | **6.184** |
+| 16 | Markov-Engram | **6296.74** | 55.28 | 2.281 | 21.07 | 608.24 | **6.262** |
+| 32 | Markov | **6824.52** | 103.48 | 4.136 | 34.94 | 1118.50 | **6.211** |
+| 32 | Markov-Engram | **6836.40** | 99.86 | 4.118 | 34.98 | 1128.24 | **6.240** |
+| 64 | Markov | **7133.76** | 204.73 | 7.630 | 63.28 | 2072.24 | **6.188** |
+| 64 | Markov-Engram | **7293.21** | 198.60 | 7.579 | 62.85 | 2020.68 | **6.291** |
 
 </div>
 
-<figcaption>每轮 256 个请求，取 3 轮的中位数。吞吐变化以同并发的 Markov 为基线。TTFT 和 TPOT 按请求取均值，ITL 按相邻非空文本块的到达间隔统计。</figcaption>
+<figcaption>GSM8K</figcaption>
+</figure>
+
+</div>
+
+<div class="benchmark-panel" markdown="1">
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
+
+| 并发 | 模型 | **稳态输出吞吐（tok/s）** | TTFT（ms） | TPOT（ms） | ITL P95（ms） | E2EL（ms） | **MAL** |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Markov | **723.13** | 25.69 | 1.319 | 5.13 | 691.04 | **3.742** |
+| 1 | Markov-Engram | **772.30** | 25.59 | 1.242 | 5.19 | 650.74 | **4.051** |
+| 8 | Markov | **3493.87** | 40.35 | 2.207 | 13.22 | 1142.38 | **3.753** |
+| 8 | Markov-Engram | **3748.19** | 40.37 | 2.059 | 13.52 | 1077.55 | **4.049** |
+| 16 | Markov | **4081.88** | 57.63 | 3.742 | 20.93 | 1950.50 | **3.745** |
+| 16 | Markov-Engram | **4406.97** | 57.82 | 3.520 | 21.14 | 1785.14 | **4.016** |
+| 32 | Markov | **4521.61** | 105.10 | 6.782 | 35.01 | 3462.01 | **3.757** |
+| 32 | Markov-Engram | **4859.40** | 104.24 | 6.328 | 35.23 | 3246.96 | **4.054** |
+| 64 | Markov | **4780.13** | 221.05 | 12.540 | 65.04 | 6259.34 | **3.755** |
+| 64 | Markov-Engram | **5115.27** | 219.34 | 11.846 | 64.42 | 5798.84 | **4.044** |
+
+</div>
+
+<figcaption>BELLE</figcaption>
+</figure>
+
+</div>
+
+<div class="benchmark-panel" markdown="1">
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
+
+| 并发 | 模型 | **稳态输出吞吐（tok/s）** | TTFT（ms） | TPOT（ms） | ITL P95（ms） | E2EL（ms） | **MAL** |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Markov | **1070.62** | 25.69 | 0.857 | 5.12 | 328.19 | **5.786** |
+| 1 | Markov-Engram | **1090.53** | 26.11 | 0.840 | 5.18 | 323.83 | **5.973** |
+| 8 | Markov | **4762.79** | 46.59 | 1.541 | 14.78 | 593.28 | **5.792** |
+| 8 | Markov-Engram | **4871.68** | 46.23 | 1.508 | 14.88 | 572.68 | **5.970** |
+| 16 | Markov | **5568.97** | 70.22 | 2.676 | 24.02 | 1023.70 | **5.792** |
+| 16 | Markov-Engram | **5676.13** | 69.53 | 2.610 | 24.47 | 990.95 | **5.948** |
+| 32 | Markov | **6046.24** | 130.31 | 4.863 | 41.26 | 1816.82 | **5.811** |
+| 32 | Markov-Engram | **6147.16** | 132.74 | 4.757 | 41.60 | 1803.50 | **5.961** |
+| 64 | Markov | **6354.66** | 279.97 | 9.049 | 75.31 | 3425.17 | **5.790** |
+| 64 | Markov-Engram | **6483.20** | 280.82 | 8.776 | 78.17 | 3325.98 | **5.970** |
+
+</div>
+
+<figcaption>HumanEval</figcaption>
+</figure>
+
+</div>
+
+<div class="benchmark-panel" markdown="1">
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
+
+| 并发 | 模型 | **稳态输出吞吐（tok/s）** | TTFT（ms） | TPOT（ms） | ITL P95（ms） | E2EL（ms） | **MAL** |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Markov | **708.92** | 38.51 | 1.287 | 5.22 | 705.45 | **3.784** |
+| 1 | Markov-Engram | **732.67** | 38.65 | 1.252 | 5.28 | 684.29 | **3.960** |
+| 8 | Markov | **3042.05** | 56.75 | 2.419 | 15.31 | 1269.95 | **3.781** |
+| 8 | Markov-Engram | **3143.33** | 57.37 | 2.359 | 15.40 | 1235.28 | **3.945** |
+| 16 | Markov | **3470.04** | 77.89 | 4.233 | 30.33 | 2203.46 | **3.772** |
+| 16 | Markov-Engram | **3608.83** | 77.42 | 4.085 | 30.70 | 2144.24 | **3.934** |
+| 32 | Markov | **3823.68** | 120.21 | 7.700 | 54.06 | 3942.99 | **3.795** |
+| 32 | Markov-Engram | **3954.64** | 121.73 | 7.477 | 56.15 | 3804.71 | **3.954** |
+| 64 | Markov | **3986.74** | 219.37 | 14.284 | 103.42 | 7221.37 | **3.782** |
+| 64 | Markov-Engram | **4134.87** | 217.17 | 13.898 | 103.96 | 6970.02 | **3.948** |
+
+</div>
+
+<figcaption>MT-Bench</figcaption>
+</figure>
+
+</div>
+
+<div class="benchmark-panel" markdown="1">
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
+
+| 并发 | 模型 | **稳态输出吞吐（tok/s）** | TTFT（ms） | TPOT（ms） | ITL P95（ms） | E2EL（ms） | **MAL** |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Markov | **706.52** | 39.49 | 1.337 | 5.22 | 754.57 | **3.758** |
+| 1 | Markov-Engram | **731.11** | 39.79 | 1.291 | 5.29 | 732.19 | **3.945** |
+| 8 | Markov | **3027.15** | 58.21 | 2.506 | 15.13 | 1390.49 | **3.739** |
+| 8 | Markov-Engram | **3169.01** | 58.09 | 2.385 | 15.36 | 1325.15 | **3.941** |
+| 16 | Markov | **3466.76** | 77.70 | 4.367 | 30.21 | 2423.49 | **3.750** |
+| 16 | Markov-Engram | **3642.48** | 77.50 | 4.198 | 30.58 | 2284.19 | **3.955** |
+| 32 | Markov | **3799.90** | 118.41 | 7.940 | 53.44 | 4322.85 | **3.746** |
+| 32 | Markov-Engram | **3964.92** | 120.80 | 7.660 | 55.27 | 4095.00 | **3.952** |
+| 64 | Markov | **4005.59** | 216.88 | 14.668 | 104.36 | 7772.68 | **3.765** |
+| 64 | Markov-Engram | **4150.75** | 220.27 | 14.254 | 105.45 | 7589.87 | **3.921** |
+
+</div>
+
+<figcaption>MT-Bench-Zh</figcaption>
+</figure>
+
+</div>
+
+<div class="benchmark-panel" markdown="1">
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
+
+| 并发 | 模型 | **稳态输出吞吐（tok/s）** | TTFT（ms） | TPOT（ms） | ITL P95（ms） | E2EL（ms） | **MAL** |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Markov | **1094.29** | 24.80 | 0.826 | 5.31 | 840.23 | **5.704** |
+| 1 | Markov-Engram | **1110.39** | 25.04 | 0.812 | 5.37 | 820.26 | **5.854** |
+| 8 | Markov | **5098.98** | 40.24 | 1.424 | 10.28 | 1417.10 | **5.682** |
+| 8 | Markov-Engram | **5283.25** | 40.47 | 1.390 | 10.39 | 1354.37 | **5.898** |
+| 16 | Markov | **6014.71** | 56.81 | 2.405 | 20.56 | 2307.88 | **5.668** |
+| 16 | Markov-Engram | **6164.60** | 57.14 | 2.360 | 20.66 | 2318.68 | **5.866** |
+| 32 | Markov | **6626.44** | 102.57 | 4.305 | 35.66 | 4069.86 | **5.711** |
+| 32 | Markov-Engram | **6834.66** | 104.06 | 4.216 | 36.13 | 3896.01 | **5.913** |
+| 64 | Markov | **7128.82** | 208.06 | 7.854 | 62.33 | 6895.92 | **5.736** |
+| 64 | Markov-Engram | **7286.84** | 215.92 | 7.715 | 63.04 | 7013.40 | **5.933** |
+
+</div>
+
+<figcaption>MATH-500</figcaption>
+</figure>
+
+</div>
+
+<div class="benchmark-panel" markdown="1">
+
+<figure class="dspark-table-figure" markdown="1">
+
+<div class="js-sortable-table js-multisort js-row-reorder dspark-three-line dspark-compact" markdown="1">
+
+| 并发 | 模型 | **稳态输出吞吐（tok/s）** | TTFT（ms） | TPOT（ms） | ITL P95（ms） | E2EL（ms） | **MAL** |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Markov | **960.79** | 26.64 | 1.020 | 5.37 | 2799.00 | **4.981** |
+| 1 | Markov-Engram | **990.50** | 26.79 | 0.986 | 5.43 | 2735.24 | **5.190** |
+| 8 | Markov | **4208.32** | 43.43 | 1.865 | 10.40 | 5000.92 | **4.995** |
+| 8 | Markov-Engram | **4363.40** | 43.32 | 1.795 | 10.51 | 4872.05 | **5.200** |
+| 16 | Markov | **4985.56** | 64.56 | 3.139 | 17.44 | 8359.86 | **4.972** |
+| 16 | Markov-Engram | **5262.22** | 64.07 | 2.977 | 17.32 | 8183.70 | **5.220** |
+| 32 | Markov | **5552.70** | 118.86 | 5.569 | 32.49 | 15358.40 | **4.959** |
+| 32 | Markov-Engram | **5879.54** | 117.39 | 5.265 | 35.71 | 14172.66 | **5.219** |
+| 64 | Markov | **5840.70** | 245.23 | 10.249 | 68.18 | 27596.77 | **4.979** |
+| 64 | Markov-Engram | **6116.52** | 240.62 | 9.780 | 68.57 | 26259.91 | **5.208** |
+
+</div>
+
+<figcaption>AIME</figcaption>
 </figure>
 
 </div>
 
 </div>
+
+<p class="perf-note">MT-Bench 和 MT-Bench-Zh 每轮 512 个请求，其余评测集每轮 256 个，均取 3 轮中位数。TPS 为稳态输出吞吐。每轮 TTFT、TPOT 和 E2EL 按请求取均值，ITL 取 P95。</p>
 
 ### 4.5 Markov MLA {#backbone-mla-markov-mla}
 
