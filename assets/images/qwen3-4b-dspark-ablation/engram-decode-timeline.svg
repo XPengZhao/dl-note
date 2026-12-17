@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 514" width="1000" height="514" role="img" aria-labelledby="title desc">
+  <title id="title">Markov-Engram 推理时间线，BS = 32</title>
+  <desc id="desc">上图按一次 MT-Bench-Zh Decode 的 CPU 标记时长拼接。中间是生成每个草稿 token 的计算顺序。下图为独立测量的七步 Markov Head 耗时，Engram 增加 44.01 微秒。</desc>
+  <style>
+    text {font: 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill:#354456; font-variant-numeric:tabular-nums}
+    .heading {font-size:21px;font-weight:700;fill:#26374a}
+    .muted {fill:#5d6b79;font-size:16px}
+    .label {font-weight:600}
+    .phase {fill:#293c4a;font-weight:600}
+    .hot {fill:#805936;font-weight:600}
+    .num {font-weight:700;fill:#385762}
+  </style>
+  <rect x=".5" y=".5" width="999" height="513" rx="15" fill="#fff" stroke="#e0e6eb"/>
+  <text x="30" y="38" class="heading">Decode step</text>
+  <text x="970" y="37" text-anchor="end" class="muted">MT-Bench-Zh · BS = 32 · CPU wall time</text>
+  <!-- Widths normalized by the sum of the three CPU ranges, excluding gaps. -->
+  <clipPath id="track"><rect x="30" y="83" width="940" height="46" rx="7"/></clipPath>
+  <g clip-path="url(#track)">
+    <rect x="30" y="83" width="690.32" height="46" fill="#e3eaf1"/>
+    <rect x="720.32" y="83" width="66.16" height="46" fill="#c9d4e0"/>
+    <rect x="786.48" y="83" width="183.52" height="46" fill="#b8d0d2"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="375" y="112" class="phase">Target</text>
+    <text x="753" y="112" class="phase" style="font-size:15px">Verify</text>
+    <text x="878" y="112" class="phase">Drafter</text>
+    <text x="375" y="70" class="label">17.111 ms</text>
+    <text x="753" y="70" class="label">1.640 ms</text>
+    <text x="878" y="70" class="num">4.549 ms</text>
+  </g>
+  <linearGradient id="zoom" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#cbdbdd" stop-opacity=".65"/>
+    <stop offset="1" stop-color="#f6f8f9"/>
+  </linearGradient>
+  <path d="M787 133 C787 173 48 145 48 186 H964 V133 Z" fill="url(#zoom)"/>
+  <path d="M787 133 C787 173 48 145 48 186 M964 133 V186" fill="none" stroke="#bacbd0" stroke-width="1.4"/>
+  <g fill="#fff" stroke="#8ca9ad" stroke-width="2">
+    <circle cx="787" cy="132" r="3.5"/>
+    <circle cx="964" cy="132" r="3.5"/>
+  </g>
+  <g transform="translate(0 20)">
+  <rect x="30" y="166" width="940" height="126" rx="9" fill="#f6f8f9" stroke="#dde5e8"/>
+  <text x="48" y="195" class="num">Drafter / Markov Head</text>
+  <text x="952" y="195" text-anchor="end" class="muted">1 draft token × 7 steps · not to scale</text>
+  <g fill="#fcf8f2" stroke="#e6d5c2">
+    <rect x="48" y="212" width="184" height="62" rx="6"/>
+    <rect x="262" y="212" width="124" height="62" rx="6"/>
+    <rect x="416" y="212" width="164" height="62" rx="6"/>
+  </g>
+  <g fill="#fff" stroke="#d5dfe4">
+    <rect x="610" y="212" width="161" height="62" rx="6"/>
+    <rect x="801" y="212" width="151" height="62" rx="6"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="140" y="238" class="hot">W1 + Engram</text>
+    <text x="140" y="259" class="hot">lookup</text>
+    <text x="324" y="249" class="hot">KV GEMM</text>
+    <text x="498" y="238" class="hot">Fused gate</text>
+    <text x="498" y="259" class="hot">+ residual</text>
+    <text x="690" y="238" class="label">W2 projection</text>
+    <text x="690" y="259" class="label">+ base logits</text>
+    <text x="876" y="238" class="label">Gumbel</text>
+    <text x="876" y="259" class="label">sampling</text>
+  </g>
+  <path d="M237 243 h19 m-6 -6 6 6 -6 6 M391 243 h19 m-6 -6 6 6 -6 6 M585 243 h19 m-6 -6 6 6 -6 6 M776 243 h19 m-6 -6 6 6 -6 6" fill="none" stroke="#85939c" stroke-width="2"/>
+  <text x="30" y="333" class="heading">Markov Head · 7 steps</text>
+  <text x="970" y="332" text-anchor="end" class="muted">Microbenchmark · BS = 32 · T = 1 · P50</text>
+  <!-- Both bars start at zero, on a common scale of 0.85 units per microsecond. -->
+  <text x="30" y="378" class="label">Markov</text>
+  <text x="30" y="429" class="label">Markov + Engram</text>
+  <path d="M198 351 V444" stroke="#c7d6df"/>
+  <rect x="198" y="356" width="611.592" height="32" rx="4" fill="#94afb7"/>
+  <rect x="198" y="407" width="649" height="32" rx="4" fill="#94afb7"/>
+  <path d="M809.592 407 H843 Q847 407 847 411 V435 Q847 439 843 439 H809.592 Z" fill="#d79c62"/>
+  <path d="M809.592 388 V407" stroke="#778d9c" stroke-dasharray="3 3"/>
+  <text x="970" y="378" text-anchor="end" class="label">719.52 μs</text>
+  <text x="970" y="429" text-anchor="end" class="label">763.53 μs</text>
+  <path d="M828 440 V467 H799" stroke="#c59059" stroke-width="1.6" fill="none"/>
+  <text x="788" y="473" text-anchor="end" class="hot">+44.01 μs  (+6.12%)</text>
+  </g>
+</svg>

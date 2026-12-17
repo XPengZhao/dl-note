@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 314" role="img" aria-labelledby="title desc"><title id="title">MT-Bench 上 Engram 对各位置接受概率的贡献</title><desc id="desc">零线上方为正向贡献，下方为负向损失，折线为净收益。第一个位置净增 0.49 个百分点，第七个位置净增 3.40 个百分点。</desc><rect width="700" height="314" fill="white"/><g font-family="system-ui, sans-serif" fill="#24374a" font-size="14">
+<rect x="170" y="13" width="20" height="6" fill="#9dcfc3"/>
+<text x="196" y="22" text-anchor="start">正向贡献</text>
+<rect x="290" y="13" width="20" height="6" fill="#e7aa93"/>
+<text x="316" y="22" text-anchor="start">负向损失</text>
+<rect x="410" y="13" width="20" height="6" fill="#224e78"/>
+<text x="436" y="22" text-anchor="start">净收益</text>
+<text x="14" y="47" text-anchor="start">百分点</text>
+<path d="M55 243 H680" stroke="#e5e9eb"/>
+<text x="43" y="248" text-anchor="end">-1</text>
+<path d="M55 212 H680" stroke="#8696a1"/>
+<text x="43" y="217" text-anchor="end">0</text>
+<path d="M55 181 H680" stroke="#e5e9eb"/>
+<text x="43" y="186" text-anchor="end">1</text>
+<path d="M55 150 H680" stroke="#e5e9eb"/>
+<text x="43" y="155" text-anchor="end">2</text>
+<path d="M55 119 H680" stroke="#e5e9eb"/>
+<text x="43" y="124" text-anchor="end">3</text>
+<path d="M55 88 H680" stroke="#e5e9eb"/>
+<text x="43" y="93" text-anchor="end">4</text>
+<path d="M55 57 H680" stroke="#e5e9eb"/>
+<text x="43" y="62" text-anchor="end">5</text>
+<rect x="78" y="160.236045" width="40" height="51.763955" fill="#9dcfc3"/>
+<rect x="78" y="212" width="40" height="36.603963" fill="#e7aa93"/>
+<text x="98" y="279" text-anchor="middle">0</text>
+<rect x="168" y="129.855146" width="40" height="82.144854" fill="#9dcfc3"/>
+<rect x="168" y="212" width="40" height="39.703436" fill="#e7aa93"/>
+<text x="188" y="279" text-anchor="middle">1</text>
+<rect x="258" y="118.103542" width="40" height="93.896458" fill="#9dcfc3"/>
+<rect x="258" y="212" width="40" height="41.019603" fill="#e7aa93"/>
+<text x="278" y="279" text-anchor="middle">2</text>
+<rect x="348" y="105.8374" width="40" height="106.1626" fill="#9dcfc3"/>
+<rect x="348" y="212" width="40" height="39.600733000000005" fill="#e7aa93"/>
+<text x="368" y="279" text-anchor="middle">3</text>
+<rect x="438" y="88.469309" width="40" height="123.530691" fill="#9dcfc3"/>
+<rect x="438" y="212" width="40" height="39.650332999999996" fill="#e7aa93"/>
+<text x="458" y="279" text-anchor="middle">4</text>
+<rect x="528" y="90.77729" width="40" height="121.22271" fill="#9dcfc3"/>
+<rect x="528" y="212" width="40" height="39.906331" fill="#e7aa93"/>
+<text x="548" y="279" text-anchor="middle">5</text>
+<rect x="618" y="68.964171" width="40" height="143.035829" fill="#9dcfc3"/>
+<rect x="618" y="212" width="40" height="37.724923000000004" fill="#e7aa93"/>
+<text x="638" y="279" text-anchor="middle">6</text>
+<polyline points="98,196.840008 188,169.558582 278,159.123145 368,145.438133 458,128.119642 548,130.683621 638,106.689094" fill="none" stroke="#224e78" stroke-width="2.5"/>
+<circle cx="98" cy="196.840008" r="4" fill="#224e78"/>
+<text x="98" y="186.840008" text-anchor="middle">+0.49</text>
+<circle cx="188" cy="169.558582" r="4" fill="#224e78"/>
+<text x="188" y="159.558582" text-anchor="middle">+1.37</text>
+<circle cx="278" cy="159.123145" r="4" fill="#224e78"/>
+<text x="278" y="149.123145" text-anchor="middle">+1.71</text>
+<circle cx="368" cy="145.438133" r="4" fill="#224e78"/>
+<text x="368" y="135.438133" text-anchor="middle">+2.15</text>
+<circle cx="458" cy="128.119642" r="4" fill="#224e78"/>
+<text x="458" y="118.119642" text-anchor="middle">+2.71</text>
+<circle cx="548" cy="130.683621" r="4" fill="#224e78"/>
+<text x="548" y="120.68362099999999" text-anchor="middle">+2.62</text>
+<circle cx="638" cy="106.689094" r="4" fill="#224e78"/>
+<text x="638" y="96.689094" text-anchor="middle">+3.40</text>
+<text x="365" y="304" text-anchor="middle">Draft 位置（0 为第一个预测 token）</text>
+</g></svg>

@@ -1,0 +1,105 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif" width="1020" height="316" viewBox="0 0 1020 316" role="img">
+  <title>MAL across five datasets for DFlash, DSpark and Engram</title>
+  <rect x="0" y="0" width="1020" height="316" fill="#fcfbf8" />
+  <rect x="108" y="15" width="16" height="10" fill="#cbd4cf" />
+  <text x="131" y="25" font-size="15" fill="#32434b">DFlash (Muon)</text>
+  <rect x="244" y="15" width="16" height="10" fill="#617f94" />
+  <text x="267" y="25" font-size="15" fill="#32434b">+ DSpark (Muon)</text>
+  <rect x="421" y="15" width="16" height="10" fill="#bc8050" />
+  <text x="444" y="25" font-size="15" fill="#32434b">+ Engram</text>
+  <text x="98" y="95" font-size="15" fill="#32434b" text-anchor="end">GSM8K</text>
+  <text x="98" y="132" font-size="15" fill="#32434b" text-anchor="end">HumanEval</text>
+  <text x="98" y="169" font-size="15" fill="#32434b" text-anchor="end">MT-Bench</text>
+  <text x="98" y="206" font-size="15" fill="#32434b" text-anchor="end">MATH-500</text>
+  <text x="98" y="243" font-size="15" fill="#32434b" text-anchor="end">AIME</text>
+  <text x="110" y="59" font-size="17" fill="#32434b" font-weight="bold">T = 0 · Greedy</text>
+  <line x1="110" x2="110" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="110" y="274" font-size="13" fill="#32434b" text-anchor="middle">0</text>
+  <line x1="228" x2="228" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="228" y="274" font-size="13" fill="#32434b" text-anchor="middle">2</text>
+  <line x1="346" x2="346" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="346" y="274" font-size="13" fill="#32434b" text-anchor="middle">4</text>
+  <line x1="464" x2="464" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="464" y="274" font-size="13" fill="#32434b" text-anchor="middle">6</text>
+  <rect x="110" y="79" width="338.07000000000005" height="20" fill="#cbd4cf" />
+  <rect x="448.07000000000005" y="79" width="14.75" height="20" fill="#617f94" />
+  <rect x="462.82000000000005" y="79" width="2.36" height="20" fill="#bc8050" />
+  <text x="117" y="94" font-size="13" fill="#32434b">5.73</text>
+  <text x="471.18000000000006" y="94" font-size="14" fill="#32434b" font-weight="bold">6.02</text>
+  <rect x="110" y="116" width="295.59" height="20" fill="#cbd4cf" />
+  <rect x="405.59" y="116" width="13.57" height="20" fill="#617f94" />
+  <rect x="419.15999999999997" y="116" width="4.72" height="20" fill="#bc8050" />
+  <text x="117" y="131" font-size="13" fill="#32434b">5.01</text>
+  <text x="429.88" y="131" font-size="14" fill="#32434b" font-weight="bold">5.32</text>
+  <rect x="110" y="153" width="189.98000000000002" height="20" fill="#cbd4cf" />
+  <rect x="299.98" y="153" width="9.44" height="20" fill="#617f94" />
+  <rect x="309.42" y="153" width="4.130000000000001" height="20" fill="#bc8050" />
+  <text x="117" y="168" font-size="13" fill="#32434b">3.22</text>
+  <text x="319.55" y="168" font-size="14" fill="#32434b" font-weight="bold">3.45</text>
+  <rect x="110" y="190" width="333.94" height="20" fill="#cbd4cf" />
+  <rect x="443.94" y="190" width="14.16" height="20" fill="#617f94" />
+  <rect x="458.1" y="190" width="4.130000000000001" height="20" fill="#bc8050" />
+  <text x="117" y="205" font-size="13" fill="#32434b">5.66</text>
+  <text x="468.23" y="205" font-size="14" fill="#32434b" font-weight="bold">5.97</text>
+  <rect x="110" y="227" width="325.09" height="20" fill="#cbd4cf" />
+  <rect x="435.09" y="227" width="15.34" height="20" fill="#617f94" />
+  <rect x="450.42999999999995" y="227" width="1.77" height="20" fill="#bc8050" />
+  <text x="117" y="242" font-size="13" fill="#32434b">5.51</text>
+  <text x="458.19999999999993" y="242" font-size="14" fill="#32434b" font-weight="bold">5.80</text>
+  <text x="578" y="59" font-size="17" fill="#32434b" font-weight="bold">T = 1 · Probabilistic</text>
+  <line x1="578" x2="578" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="578" y="274" font-size="13" fill="#32434b" text-anchor="middle">0</text>
+  <line x1="696" x2="696" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="696" y="274" font-size="13" fill="#32434b" text-anchor="middle">2</text>
+  <line x1="814" x2="814" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="814" y="274" font-size="13" fill="#32434b" text-anchor="middle">4</text>
+  <line x1="932" x2="932" y1="73" y2="256" stroke="#e4e4df" />
+  <text x="932" y="274" font-size="13" fill="#32434b" text-anchor="middle">6</text>
+  <rect x="578" y="79" width="316.24" height="20" fill="#cbd4cf" />
+  <rect x="894.24" y="79" width="21.83" height="20" fill="#617f94" />
+  <rect x="916.07" y="79" width="3.54" height="20" fill="#bc8050" />
+  <text x="585" y="94" font-size="13" fill="#32434b">5.36</text>
+  <text x="925.61" y="94" font-size="14" fill="#32434b" font-weight="bold">5.79</text>
+  <rect x="578" y="116" width="285.56" height="20" fill="#cbd4cf" />
+  <rect x="863.56" y="116" width="14.75" height="20" fill="#617f94" />
+  <rect x="878.31" y="116" width="6.49" height="20" fill="#bc8050" />
+  <text x="585" y="131" font-size="13" fill="#32434b">4.84</text>
+  <text x="890.8" y="131" font-size="14" fill="#32434b" font-weight="bold">5.20</text>
+  <rect x="578" y="153" width="175.82" height="20" fill="#cbd4cf" />
+  <rect x="753.8199999999999" y="153" width="10.030000000000001" height="20" fill="#617f94" />
+  <rect x="763.8499999999999" y="153" width="7.08" height="20" fill="#bc8050" />
+  <text x="585" y="168" font-size="13" fill="#32434b">2.98</text>
+  <text x="776.93" y="168" font-size="14" fill="#32434b" font-weight="bold">3.27</text>
+  <rect x="578" y="190" width="281.42999999999995" height="20" fill="#cbd4cf" />
+  <rect x="859.43" y="190" width="26.55" height="20" fill="#617f94" />
+  <rect x="885.9799999999999" y="190" width="7.67" height="20" fill="#bc8050" />
+  <text x="585" y="205" font-size="13" fill="#32434b">4.77</text>
+  <text x="899.6499999999999" y="205" font-size="14" fill="#32434b" font-weight="bold">5.35</text>
+  <rect x="578" y="227" width="242.49" height="20" fill="#cbd4cf" />
+  <rect x="820.49" y="227" width="23.6" height="20" fill="#617f94" />
+  <rect x="844.09" y="227" width="8.85" height="20" fill="#bc8050" />
+  <text x="585" y="242" font-size="13" fill="#32434b">4.11</text>
+  <text x="858.94" y="242" font-size="14" fill="#32434b" font-weight="bold">4.66</text>
+  <text x="510" y="303" font-size="14" fill="#32434b" text-anchor="middle">MAL (tokens)</text>
+  <path d="M 462.82 79 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="457.82" y="73" text-anchor="end" font-size="12" font-weight="600" fill="#456378">5.98</text>
+  <path d="M 916.07 79 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="911.07" y="73" text-anchor="end" font-size="12" font-weight="600" fill="#456378">5.73</text>
+  <path d="M 419.16 116 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="414.16" y="110" text-anchor="end" font-size="12" font-weight="600" fill="#456378">5.24</text>
+  <path d="M 878.31 116 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="873.31" y="110" text-anchor="end" font-size="12" font-weight="600" fill="#456378">5.09</text>
+  <path d="M 309.42 153 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="304.42" y="147" text-anchor="end" font-size="12" font-weight="600" fill="#456378">3.38</text>
+  <path d="M 763.85 153 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="758.85" y="147" text-anchor="end" font-size="12" font-weight="600" fill="#456378">3.15</text>
+  <path d="M 458.10 190 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="453.10" y="184" text-anchor="end" font-size="12" font-weight="600" fill="#456378">5.90</text>
+  <path d="M 885.98 190 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="880.98" y="184" text-anchor="end" font-size="12" font-weight="600" fill="#456378">5.22</text>
+  <path d="M 450.43 227 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="445.43" y="221" text-anchor="end" font-size="12" font-weight="600" fill="#456378">5.77</text>
+  <path d="M 844.09 227 v -4 l -3 -3" fill="none" stroke="#47667a" />
+  <text x="839.09" y="221" text-anchor="end" font-size="12" font-weight="600" fill="#456378">4.51</text>
+</svg>
